@@ -633,8 +633,9 @@
   };
 
   Machine.prototype.record = function () {
-    this.log.push([+this.t.toFixed(2), this.state, +this.Th.toFixed(2), Number.isNaN(this.Th_meas) ? null : +this.Th_meas.toFixed(2), +this.Ti.toFixed(2),
-      +this.Ti_est.toFixed(2), +this.T_sp.toFixed(1), +this.P_actual.toFixed(1), +this.F.toFixed(3), +this.F_meas.toFixed(3), +this.F_sp.toFixed(2),
+    const hasDie = this.dieOnTool || (this.dieBonded && this.joints.length === this.k);
+    this.log.push([+this.t.toFixed(2), this.state, +this.Th.toFixed(2), Number.isNaN(this.Th_meas) ? null : +this.Th_meas.toFixed(2), hasDie ? +this.Ti.toFixed(2) : null,
+      hasDie ? +this.Ti_est.toFixed(2) : null, +this.T_sp.toFixed(1), +this.P_actual.toFixed(1), +this.F.toFixed(3), +this.F_meas.toFixed(3), +this.F_sp.toFixed(2),
       +this.zt.toFixed(5), +this.zTool.toFixed(5), +this.h_cap.toFixed(3), +this.x.toFixed(2), +this.optics.toFixed(1), this.vacuum ? 1 : 0,
       this.k + 1, this.joints.length ? +Math.max(...this.joints.map(j => j.T)).toFixed(2) : null, +this.chuckT.toFixed(1)]);
   };
