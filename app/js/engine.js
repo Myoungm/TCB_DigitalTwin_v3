@@ -42,6 +42,14 @@
     BIMETAL_C: 450.0,                                     // 히터 바이메탈 하드웨어 차단
     // 한계
     T_LIMIT: 420.0, F_LIMIT: 55.0, CONTACT_N: 0.3,
+    // HBM 적층 확장 [가정]
+    Z_SUB_TOP: 96.0, DIE_T_STACK: 0.10,                   // 박형 다이 100 μm
+    G_JJ: 0.40, C_J: 0.12,                                // 다이-범프-다이 층간 열전도 [W/K], 하부 접합부 열용량 [J/K]
+    G_OVEN: 0.05,                                         // 일괄 리플로우 중 대류 [W/K]
+    WET_EQ: 0.70, WET_TAU: 1.0,                           // 무하중 용융 시 표면장력에 의한 평형 캡 높이 비, 시정수 [s]
+    IMC_K250: 0.10, IMC_Q: 60e3, IMC_X0: 0.30, IMC_SOLID: 0.02, IMC_LIMIT: 3.0,   // Cu6Sn5 포물선 성장 [μm²/s @250°C], 활성화 에너지, 초기, 고상 계수, 취성 기준 [μm]
+    SELF_ALIGN_TAU: 2.0, SELF_ALIGN_FLOOR: 0.15,          // 리플로우 자기정렬 시정수 [s], 하한 [μm]
+    ALIGN_ABS_LIMIT: 1.0,                                 // PBL 목표 ±1 μm [목표]
   };
   P.BUMP_AREA = P.BUMP_N * Math.PI * Math.pow(P.BUMP_D_UM / 1000, 2) / 4;   // mm²
 
@@ -78,10 +86,28 @@
     collapse_target: 0.5,   // v3: 목표 붕괴율 (캡 높이 대비)
     F_wet: 6,               // v3: 용융 중 하중
     flexure: true,
+    // HBM 적층
+    layers: 1,              // 1 = 중간과 같은 단일 다이
+    stackMode: 'seq',       // 'seq' 순차 TCB(층마다 용융) | 'gang' 층별 가접 + 일괄 리플로우
+    T_tack: 200, F_tack: 10, dwell_tack: 2,           // 가접 (계면이 융점 아래에 머무는 조건)
+    T_gang: 255, t_gang: 25, gang_ramp: 2.0,          // 일괄 리플로우: 피크 [°C], 액상 유지 목표 [s], 승온 [K/s]
   };
 
-  const CFG_V2 = { thermalFF: false, contactFilt: false, bondHeight: false, talHold: false, safety: false, pitchComp: false };
-  const CFG_V3 = { thermalFF: true, contactFilt: true, bondHeight: true, talHold: true, safety: true, pitchComp: true };
+  const CFG_V2 = { thermalFF: false, contactFilt: false, bondHeight: false, talHold: false, safety: false, pitchComp: false, globalAlign: false };
+  const CFG_V3 = { thermalFF: true, contactFilt: true, bondHeight: true, talHold: true, safety: true, pitchComp: true, globalAlign: true };
+  const CFG_INFO = {
+    thermalFF: ['열 제어 피드포워드', '모델 기반 FF + PI + 백계산 안티와인드업'],
+    contactFilt: ['접촉 판정 필터', '5샘플 평균 + 연속 3회 디바운스, 하중 제어에 중앙값'],
+    bondHeight: ['본드 높이 제어', '용융 감지 → 하중 감소 → 목표 붕괴 시 갭 유지 (툴측 높이 센서)'],
+    talHold: ['TAL 기반 유지', '계면온도 관측기로 액상선 이상 시간을 계측'],
+    safety: ['에러 핸들링', '피드홀드·안전중단·타당성검사·워치독·흡착확인·복구'],
+    pitchComp: ['피치 열팽창 보정', 'CTE 불일치 가장자리 어긋남 사전 보정'],
+    globalAlign: ['글로벌 정렬 기준', '적층 시 바로 아래 다이가 아니라 기판 피듀셜 기준으로 정렬'],
+  };
+  function imcRate(T, x) {                                           // dx/dt [μm/s]
+    const Tk = T + 273.15, K = P.IMC_K250 * Math.exp(-P.IMC_Q / 8.314 * (1 / Tk - 1 / 523.15));
+    return (T >= P.T_MELT ? 1 : P.IMC_SOLID) * K / (2 * x);
+  }
 
   // ------------------------------------------------------------------ 난수 (결정적)
   function RNG(seed) {
@@ -124,7 +150,21 @@
     this.log = []; this.events = []; this.alarms = []; this.activeAlarm = null; this.result = null;
     this.peak = { F: 0, F_premelt: 0, Th: 25, Ti: 25, F_contact: 0 };
     this.falseContact = 0;
+    // HBM 적층
+    this.N = Math.max(1, Math.min(8, this.r.layers | 0));
+    this.k = 0;                                  // 현재 본딩 중인 층 (0 = 기판 위 첫 다이)
+    this.dieT = this.N > 1 ? P.DIE_T_STACK : 0.5;
+    this.joints = [];                            // 완료된 하부 접합부 [{T,h,tal,remelt,imc,molten,peakT,abs:[x,y],layer}]
+    this.chuckT = this.r.chuck_T;
+    this.imc = P.IMC_X0; this.remelt = 0; this.wasMolten = false;
+    this.absPrev = [0, 0];                       // 바로 아래 다이의 절대 정렬 오차 (v2 상대 정렬 누적용)
+    this.layerT = 0; this.gangTAL = 0;
   }
+
+  // 현재 층의 공칭 접촉 높이(툴 하단, 캡 붕괴 전)와 하부 접합부 누적 붕괴
+  Machine.prototype.lowerCollapse = function () { let s = 0; for (const j of this.joints) s += (j.h - P.CAP_H0_UM) / 1000; return s; };
+  Machine.prototype.zBond = function () { return P.Z_SUB_TOP + (this.k + 1) * this.dieT; };
+  Machine.prototype.tacking = function () { return this.N > 1 && this.r.stackMode === 'gang'; };
 
   Machine.prototype.ev = function (msg) { this.events.push({ t: +this.t.toFixed(3), state: this.state, msg }); };
   Machine.prototype.go = function (s, note) {
@@ -181,30 +221,67 @@
     const growth = P.DZ_PER_K * (this.Th - P.T_AMB);
     const zFree = this.zt - growth;
     const capOff = (this.h_cap - P.CAP_H0_UM) / 1000;   // 캡이 붕괴한 만큼 접촉면 하강
+    const lower = this.lowerCollapse();                   // 하부 접합부 누적 붕괴
+    const zB = this.zBond();
     let zSurf = null;
-    if (this.dieOnTool || this.dieBonded) zSurf = P.ZT_BOND + capOff;                     // 다이 범프-기판 패드
+    if (this.dieOnTool || this.dieBonded) zSurf = zB + lower + capOff;                    // 다이 범프-하부 패드
     else if (this.x > 60 && this.diePresent) zSurf = P.ZT_BOND;                          // 픽업: 트레이의 다이 윗면
-    else zSurf = P.ZT_BOND - 0.5;                                                         // 다이 없이 기판(툴 직접 접촉)
+    else zSurf = zB - this.dieT + lower;                                                  // 다이 없이 적층 윗면(툴 직접 접촉)
     const pen = zSurf - zFree;
     this.F = pen > 0 ? this.k_loop * pen : 0;
     this.zTool = pen > 0 ? zSurf : zFree;                // 실제 툴 하단 높이 (접촉 중에는 접촉면)
     const inContact = this.F > 0;
+    const bonding = (this.dieOnTool || this.dieBonded);
+    const loadPath = inContact && bonding;               // 하중이 적층 전체를 통과하는가
 
-    // --- 솔더 캡: 계면이 융점 이상이고 하중이 걸리면 점성 유동으로 붕괴
-    this.molten = (this.dieOnTool || this.dieBonded) && this.Ti >= P.T_MELT && inContact;
-    if (this.molten) {
-      const rate = Math.max(0, this.F - P.CAP_FST) / P.CAP_VISC;       // μm/s
-      this.h_cap = Math.max(0, this.h_cap - rate * DT);
+    // --- 솔더 캡: 융점 이상에서 하중 → 점성 유동 붕괴, 무하중이어도 표면장력으로 평형 높이까지 젖음
+    const capStep = (T, h, F) => {
+      if (T < P.T_MELT) return h;
+      let dh = Math.max(0, F - P.CAP_FST) / P.CAP_VISC * DT;
+      const heq = P.WET_EQ * P.CAP_H0_UM;
+      if (h > heq) dh += (h - heq) / P.WET_TAU * DT;
+      return Math.max(0, h - dh);
+    };
+    this.molten = bonding && this.Ti >= P.T_MELT && inContact;
+    if (this.molten) this.h_cap = capStep(this.Ti, this.h_cap, this.F);
+    if (this.molten && !this.wasMolten) this.remelt++;
+    this.wasMolten = this.molten;
+    for (const j of this.joints) {
+      j.molten = j.T >= P.T_MELT;
+      if (j.molten && !j.wasMolten) j.remelt++;
+      j.wasMolten = j.molten;
+      if (j.molten) {
+        j.h = capStep(j.T, j.h, loadPath ? this.F : 0); j.tal += DT;
+        if (this.state === 'GANG') {                      // 리플로우 자기정렬 [가정]
+          for (const a of [0, 1]) j.abs[a] = Math.sign(j.abs[a]) * Math.max(P.SELF_ALIGN_FLOOR, Math.abs(j.abs[a]) * (1 - DT / P.SELF_ALIGN_TAU));
+        }
+      }
+      if (j.T > j.peakT) j.peakT = j.T;
+      if (j.T > 150) j.imc += imcRate(j.T, j.imc) * DT;
     }
+    if (bonding && this.Ti > 150) this.imc += imcRate(this.Ti, this.imc) * DT;
 
-    // --- 열 (v2 2절점 모델 유지 [계산])
-    const gHI = (this.dieOnTool || this.dieBonded) ? P.G_HI : 0;
-    const gIS = inContact && (this.dieOnTool || this.dieBonded) ? P.G_IS : 0;
+    // --- 열 (v2 2절점 모델 유지 [계산]) + 하부 접합부 열 사슬 (적층 확장)
+    const gHI = bonding ? P.G_HI : 0;
     let loss = this.io.coolant ? P.G_H * (this.Th - P.T_AMB) : 0.07 * (this.Th - P.T_AMB);
     if (this.state === 'COOL' || this.state === 'ABORT') loss *= 4.0;              // 툴 에어블로 [가정]
     this.Th += DT * (heaterPower - loss - gHI * (this.Th - this.Ti)) / P.C_H;
-    const tgt = gIS > 0 ? r.chuck_T : P.T_AMB;
-    this.Ti += DT * (gHI * (this.Th - this.Ti) + (gIS > 0 ? gIS : 0.02) * (tgt - this.Ti)) / P.C_I;
+    const J = this.joints, nJ = J.length;
+    // 현재 계면의 아래쪽 이웃: 단일 다이면 척(G_IS, v2와 동일), 적층이면 최상단 하부 접합부(G_JJ)
+    let qDown = 0;
+    if (loadPath) qDown = nJ === 0 ? P.G_IS * (this.Ti - this.chuckT) : P.G_JJ * (this.Ti - J[nJ - 1].T);
+    else qDown = 0.02 * (this.Ti - P.T_AMB);
+    this.Ti += DT * (gHI * (this.Th - this.Ti) - qDown) / P.C_I;
+    if (nJ) {
+      const oven = this.state === 'GANG' ? P.G_OVEN : 0;
+      const dT = new Array(nJ);
+      for (let i = 0; i < nJ; i++) {
+        const below = i === 0 ? P.G_IS * (this.chuckT - J[0].T) : P.G_JJ * (J[i - 1].T - J[i].T);
+        const above = i === nJ - 1 ? (loadPath ? qDown : 0.01 * (P.T_AMB - J[i].T)) : P.G_JJ * (J[i + 1].T - J[i].T);
+        dT[i] = (below + above + oven * (this.chuckT - J[i].T)) / P.C_J;
+      }
+      for (let i = 0; i < nJ; i++) J[i].T += DT * dT[i];
+    }
 
     // --- 센서: 열전대 (1차 지연 + 잡음 + 양자화), 고장 주입
     let tcTarget = this.Th;
@@ -228,7 +305,9 @@
     this.vacOK = this.vacuum && this.dieOnTool;
 
     // --- 공정 지표 (참값)
-    if (this.Ti >= P.T_MELT && (this.dieOnTool || this.dieBonded) && inContact) { this.tal += DT; this.meltSeen = true; }
+    if (this.Ti >= P.T_MELT && (this.dieOnTool || this.dieBonded) && inContact) { this.tal += DT; this.talCur = (this.talCur || 0) + DT; this.meltSeen = true; }
+    if (bonding && this.Ti > (this.peakTiCur || 0)) this.peakTiCur = this.Ti;
+    if (bonding && !this.molten && this.F > (this.peakFCur || 0)) this.peakFCur = this.F;
     if (this.F > this.peak.F) this.peak.F = this.F;
     if (!this.meltSeen && this.F > this.peak.F_premelt) this.peak.F_premelt = this.F;
     if (this.Th > this.peak.Th) this.peak.Th = this.Th;
@@ -282,7 +361,16 @@
     const contact = this.contact && (this.dieOnTool || this.dieBonded);
     const meas = Number.isNaN(this.Th_meas) ? this.Th_mod : this.Th_meas;
     const gHI = (this.dieOnTool || this.dieBonded) ? P.G_HI : 0;
-    this.Ti_est += DT * (gHI * (meas - this.Ti_est) + (contact ? P.G_IS : 0.02) * ((contact ? this.r.chuck_T : P.T_AMB) - this.Ti_est)) / P.C_I;
+    // 하부 적층 온도는 제어기가 같은 열 사슬 모델로 추정 (Jest) — 센서 없음
+    if (!this.Jest || this.Jest.length !== this.joints.length) this.Jest = this.joints.map(j => j.T);
+    const nJ = this.Jest.length;
+    const down = contact ? (nJ ? P.G_JJ * (this.Ti_est - this.Jest[nJ - 1]) : P.G_IS * (this.Ti_est - this.chuckT)) : 0.02 * (this.Ti_est - P.T_AMB);
+    this.Ti_est += DT * (gHI * (meas - this.Ti_est) - down) / P.C_I;
+    for (let i = 0; i < nJ; i++) {
+      const below = i === 0 ? P.G_IS * (this.chuckT - this.Jest[0]) : P.G_JJ * (this.Jest[i - 1] - this.Jest[i]);
+      const above = i === nJ - 1 ? (contact ? down : 0.01 * (P.T_AMB - this.Jest[i])) : P.G_JJ * (this.Jest[i + 1] - this.Jest[i]);
+      this.Jest[i] += DT * (below + above + (this.state === 'GANG' ? P.G_OVEN * (this.chuckT - this.Jest[i]) : 0)) / P.C_J;
+    }
     // 히터 예측 모델: 명령 전력으로 적분 + 약한 측정 보정(0.2 /s) → 센서가 실제와 어긋나면 잔차 누적
     let loss = this.io.coolant ? P.G_H * (this.Th_mod - P.T_AMB) : 0.07 * (this.Th_mod - P.T_AMB);
     if (this.state === 'COOL' || this.state === 'ABORT') loss *= 4.0;
@@ -328,7 +416,7 @@
     // 측정 한계 (v2와 동일: 단, v2 원본은 '참값'으로 검사했음 — 실제 장비는 센서값만 볼 수 있다)
     if (this.Th_meas > P.T_LIMIT) { this.heater = 0; return this.fault('E08', `측정 ${this.Th_meas.toFixed(0)} °C`); }
     if (this.F_meas > P.F_LIMIT && (!c.contactFilt || this.Ffilt() > P.F_LIMIT)) { this.heater = 0; return this.fault('E07', `측정 ${this.F_meas.toFixed(1)} N`); }
-    if (!c.safety) { if (this.t > 400) return this.fault('E99'); return; }
+    if (!c.safety) { if (this.layerT > 400) return this.fault('E99'); return; }
     // v3 타당성 검사: 예측 히터 온도와 측정 비교
     if (heating || st === 'LOAD' || st === 'COOL') {
       const res = this.Th_mod - this.Th_meas;
@@ -345,7 +433,7 @@
         this.wdT0 = this.Th_meas; this.wdCnt = 0;
       }
     } else { this.wdT0 = null; this.wdCnt = 0; }
-    if (this.t > 400) return this.fault('E99');
+    if (this.layerT > 400) return this.fault('E99');
   };
 
   Machine.prototype.fault = function (code, extra) {
@@ -371,6 +459,8 @@
     const r = this.r, c = this.cfg, st = this.state;
     if (st === 'DONE' || st === 'FAULT' || st === 'PAUSE') { this.heater = 0; return; }
     const meltRef = c.talHold ? this.Ti_est : this.Ti;   // v2는 계면 '참값'을 제어에 사용했다 (측정 불가)
+    const tack = this.tacking();
+    const R = tack ? Object.assign({}, r, { T: r.T_tack, F: r.F_tack, F_melt: r.F_tack, dwell: r.dwell_tack }) : r;
 
     if (st === 'READY') this.go('PICKUP', '다이 트레이로 이동');
     else if (st === 'PICKUP') {
@@ -403,24 +493,30 @@
           this.offset[0] -= 0.65 * mx; this.offset[1] -= 0.65 * my; this.angle -= 0.65 * ma;
           this.alignErr = Math.max(Math.abs(mx), Math.abs(my));
           this.alignTries++;
-          if (this.alignErr < 1.0 && Math.abs(ma) < 0.02) this.sub = 2;
+          if (this.alignErr < 1.0 && Math.abs(ma) < 0.02) {
+            this.sub = 2;
+            // 절대 정렬 오차: v2 = 바로 아래 다이 기준(오차 누적), v3 = 기판 글로벌 피듀셜 기준
+            const base = (c.globalAlign || this.k === 0) ? [0, 0] : this.absPrev;
+            this.absCur = [base[0] + this.offset[0], base[1] + this.offset[1]];
+          }
           else if (this.elapsed > 8) return this.fault('E11');
         }
       } else if (this.sub === 2) { if (this.moveOptics(P.OPT_STROKE)) this.go('APPROACH', '급이송 4 mm/s'); }
     }
-    else if (st === 'APPROACH') { if (this.moveZ(P.ZT_BOND + 0.5, 4.0)) { this.go('SEARCH', '서치 0.5 mm/s'); this.resetContact(); } }
+    else if (st === 'APPROACH') { if (this.moveZ(this.zBond() + 0.5, 4.0)) { this.go('SEARCH', '서치 0.5 mm/s'); this.resetContact(); } }
     else if (st === 'SEARCH') {
-      this.moveZ(P.ZT_BOND - 1.0, 0.5);
+      this.moveZ(this.zBond() - 1.0, 0.5);
       if (this.contactDetected()) {
         if (this.F <= 0) this.falseContact++;
         this.contact = true; this.F_sp = this.Ffilt(); this.integF = 0; this.peak.F_contact = 0;
         this.go('LOAD', `접촉 판정 ${this.F_meas.toFixed(2)} N → 하중 제어 전환`);
-      } else if (c.safety && this.zt < P.ZT_BOND - 0.8) return this.fault('E09');
+      } else if (c.safety && this.zt < this.zBond() - 0.8) return this.fault('E09');
     }
     else if (st === 'LOAD' || st === 'HEAT' || st === 'HOLD') {
+      const r = R;
       // --- 하중 설정값 프로파일
       let target = r.F, rate = 15.0;
-      if (c.bondHeight) {
+      if (c.bondHeight && !tack) {
         if (!this.meltDetected && (this.Ti_est >= P.T_MELT || (this.zMeltRef != null && (this.zMeltRef - this.gap_meas) * 1000 > 1.0))) {
           this.meltDetected = true; this.zMelt = this.gap_meas; this.ev(`용융 감지 (계면 추정 ${this.Ti_est.toFixed(0)} °C) → 하중 ${r.F_wet} N`);
         }
@@ -441,29 +537,44 @@
       if (st === 'LOAD' && this.elapsed > 10) return this.fault('E12');
       if (st === 'LOAD' && Math.abs(this.Ffilt() - r.F) < 0.3 && this.elapsed > 0.5) this.go('HEAT', `하중 ${r.F} N 도달 → 가열`);
       if (st === 'HEAT' || st === 'HOLD') this.T_sp = Math.min(r.T, this.T_sp + r.ramp * DT);
+      const talMode = c.talHold && !tack;
       if (st === 'HEAT') {
-        const ready = c.talHold ? this.Ti_est >= P.T_MELT : (this.T_sp >= r.T && Math.abs(this.Th_meas - r.T) < 2);
-        if (ready) this.go('HOLD', c.talHold ? `계면 추정 ${P.T_MELT} °C 도달 → TAL ${r.dwell} s 계측` : `${r.dwell} s 유지`);
-        else if (c.talHold && this.T_sp >= r.T && this.elapsed > 30) { this.go('HOLD', '계면이 융점에 도달하지 못함 (미접합 예상)'); }
+        const ready = talMode ? this.Ti_est >= P.T_MELT : (this.T_sp >= r.T && Math.abs(this.Th_meas - r.T) < 2);
+        if (ready) this.go('HOLD', talMode ? `계면 추정 ${P.T_MELT} °C 도달 → TAL ${r.dwell} s 계측` : (tack ? `가접 ${r.dwell} s (융점 미만)` : `${r.dwell} s 유지`));
+        else if (talMode && this.T_sp >= r.T && this.elapsed > 30) { this.go('HOLD', '계면이 융점에 도달하지 못함 (미접합 예상)'); }
       }
       if (st === 'HOLD') {
-        if (c.talHold && this.Ti_est >= P.T_MELT) this.tal_est += DT;
-        const done = c.talHold ? (this.tal_est >= r.dwell || this.elapsed > r.dwell + 10) : this.elapsed >= r.dwell;
-        if (done) this.go('COOL', '히터 OFF, 하중 유지 냉각');
+        if (talMode && this.Ti_est >= P.T_MELT) this.tal_est += DT;
+        const done = talMode ? (this.tal_est >= r.dwell || this.elapsed > r.dwell + 10) : this.elapsed >= r.dwell;
+        if (done) this.go('COOL', tack ? '가접 완료, 냉각' : '히터 OFF, 하중 유지 냉각');
       }
     }
     else if (st === 'COOL' || st === 'ABORT') {
       if (this.contact) this.forceControl();
       const ref = c.talHold ? this.Ti_est : this.Ti;
       if (ref < P.T_MELT - 40 || !this.contact) {
-        this.vacuum = false; this.dieOnTool = false; this.dieBonded = this.contact && this.meltSeen;
+        this.vacuum = false; this.dieOnTool = false; this.dieBonded = this.contact && (this.meltSeen || tack);
         if (st === 'ABORT') { this.go('FAULT', '안전 중단 완료 — 다이 고정 후 해제'); this.activeAlarm = this.activeAlarm || this.alarms[this.alarms.length - 1]; return; }
         this.go('RELEASE', '진공 해제, 상승');
       }
     }
     else if (st === 'RELEASE') {
       this.contact = false;
-      if (this.moveZ(P.ZT_MAX, 20)) this.go('DONE', '공정 종료');
+      const top = this.N > 1 ? this.zBond() + 2.0 : P.ZT_MAX;
+      if (this.moveZ(this.k < this.N - 1 ? Math.max(top, P.ZT_SAFE + 20) : P.ZT_MAX, 20)) {
+        if (this.N > 1) this.pushJoint();
+        if (this.k < this.N - 1) { this.nextLayer(); return; }
+        if (tack) { this.go('GANG', `${this.N}단 가접 완료 → 일괄 리플로우 (피크 ${r.T_gang} °C)`); this.gangPhase = 0; return; }
+        this.go('DONE', this.N > 1 ? `${this.N}단 적층 완료` : '공정 종료');
+      }
+    }
+    else if (st === 'GANG') {
+      // 일괄 리플로우: 툴 상승 상태, 척(오븐) 온도 프로파일. 모든 접합부가 한 번에 용융·젖음·자기정렬 [가정]
+      const Js = this.joints;
+      const minTal = Math.min(...Js.map(j => j.tal - (j.talBeforeGang || 0)));
+      if (this.gangPhase === 0) { this.chuckT = Math.min(r.T_gang, this.chuckT + r.gang_ramp * DT); if (this.chuckT >= r.T_gang) { this.gangPhase = 1; this.ev('리플로우 피크 도달'); } }
+      else if (this.gangPhase === 1) { if (minTal >= r.t_gang || this.elapsed > 200) { this.gangPhase = 2; this.ev(`모든 접합부 액상 ${r.t_gang} s 이상 → 냉각`); } }
+      else { this.chuckT = Math.max(r.chuck_T, this.chuckT - 3.0 * DT); if (this.chuckT <= r.chuck_T && Math.max(...Js.map(j => j.T)) < P.T_MELT - 40) this.go('DONE', `${this.N}단 일괄 리플로우 완료`); }
     }
     else if (st === 'RECOVER') {
       this.contact = false; this.dieBonded = false;
@@ -472,6 +583,33 @@
       return;
     }
     this.tempControl(['HEAT', 'HOLD'].includes(this.state));
+  };
+
+  // 적층: 방금 본딩한 접합부를 하부 접합부 목록으로 넘긴다
+  Machine.prototype.pushJoint = function () {
+    // 본딩 시프트: 가압 중 헤드 횡변위로 다이가 밀림 — 중간 rev B 계산 1.36 μm @ 50 N [계산], 하중 비례
+    const shift = 1.36 * (this.peakFCur || 0) / 50;
+    const comp = this.cfg.globalAlign ? 1.36 * (this.tacking() ? this.r.F_tack : this.r.F) / 50 : 0;   // v3: 레시피 하중으로 사전 보정
+    this.absCur = this.absCur || [0, 0];
+    this.absCur = [this.absCur[0] + shift - comp, this.absCur[1]];
+    this.joints.push({
+      layer: this.k + 1, T: this.Ti, h: this.h_cap, tal: this.talCur || 0, remelt: this.remelt, imc: this.imc,
+      molten: false, wasMolten: false, peakT: this.peakTiCur || this.Ti, abs: (this.absCur || [0, 0]).slice(),
+      talBeforeGang: this.talCur || 0,
+    });
+    this.absPrev = (this.absCur || [0, 0]).slice();
+  };
+  Machine.prototype.nextLayer = function () {
+    this.k++; this.layerT = 0;
+    // 새 다이는 트레이(상온)에서 온다. 계면 노드 = 새 다이 + 그 아래 범프
+    this.Ti = P.T_AMB; this.Ti_est = P.T_AMB; this.h_cap = P.CAP_H0_UM; this.imc = P.IMC_X0; this.remelt = 0; this.wasMolten = false;
+    this.talCur = 0; this.peakTiCur = 0; this.peakFCur = 0; this.tal_est = 0;
+    this.contact = false; this.meltDetected = false; this.gapHold = false; this.zMelt = null; this.zMeltRef = null; this.collapseEst = null;
+    this.vacuum = false; this.dieOnTool = false; this.dieBonded = false; this.diePresent = true; this.pickRetry = 0;
+    this.F_sp = 0; this.integF = 0; this.integT = 0; this.T_sp = Math.min(this.T_sp, this.Th_meas || 25); this.Tsp_prev = this.T_sp;
+    this.offset = [4.0 + 2 * this.rng.n(), -3.0 + 2 * this.rng.n()]; this.angle = 0.7 + 0.2 * this.rng.n(); this.alignErr = null; this.absCur = null;
+    this.Jest = this.joints.map(j => j.T);
+    this.go('PICKUP', `${this.k + 1}/${this.N}층 다이 픽업`);
   };
 
   Machine.prototype.resetRun = function () {
@@ -483,7 +621,7 @@
   // ================================================================== 1 스텝
   Machine.prototype.step = function () {
     if (this.state === 'READY' && this.idle) return;
-    this.t += DT; this.elapsed += DT;
+    this.t += DT; this.elapsed += DT; this.layerT += DT;
     this.sense();
     this.ctrl();
     if (this.cfg.thermalFF || this.cfg.talHold || this.cfg.safety || this.cfg.bondHeight) this.observer();
@@ -497,10 +635,11 @@
   Machine.prototype.record = function () {
     this.log.push([+this.t.toFixed(2), this.state, +this.Th.toFixed(2), Number.isNaN(this.Th_meas) ? null : +this.Th_meas.toFixed(2), +this.Ti.toFixed(2),
       +this.Ti_est.toFixed(2), +this.T_sp.toFixed(1), +this.P_actual.toFixed(1), +this.F.toFixed(3), +this.F_meas.toFixed(3), +this.F_sp.toFixed(2),
-      +this.zt.toFixed(5), +this.zTool.toFixed(5), +this.h_cap.toFixed(3), +this.x.toFixed(2), +this.optics.toFixed(1), this.vacuum ? 1 : 0]);
+      +this.zt.toFixed(5), +this.zTool.toFixed(5), +this.h_cap.toFixed(3), +this.x.toFixed(2), +this.optics.toFixed(1), this.vacuum ? 1 : 0,
+      this.k + 1, this.joints.length ? +Math.max(...this.joints.map(j => j.T)).toFixed(2) : null, +this.chuckT.toFixed(1)]);
   };
   Machine.LOG_COLS = ['time_s', 'state', 'heater_true_C', 'heater_meas_C', 'iface_true_C', 'iface_est_C', 'T_sp_C', 'heater_W', 'force_true_N', 'force_meas_N',
-    'force_sp_N', 'z_cmd_mm', 'tool_z_mm', 'cap_height_um', 'carriage_x_mm', 'optics_x_mm', 'vacuum'];
+    'force_sp_N', 'z_cmd_mm', 'tool_z_mm', 'cap_height_um', 'carriage_x_mm', 'optics_x_mm', 'vacuum', 'layer', 'lower_joint_max_C', 'chuck_C'];
 
   // ================================================================== 판정 (강의 불량 유형과 연결)
   Machine.prototype.evaluate = function () {
@@ -523,8 +662,29 @@
     if (pMax > 150) defects.push(['CRACK', '용융 전 범프 압력 ' + pMax.toFixed(0) + ' MPa > 150 → 다이/패드 크랙 위험']);
     if (this.alignErr != null && this.alignErr >= 1.0) defects.push(['MISALIGN', '정렬 잔차 ' + this.alignErr.toFixed(2) + ' μm ≥ 1']);
     if (Math.abs(edge) > 0.25 * P.BUMP_D_UM) defects.push(['CTE_SHIFT', 'CTE 불일치 가장자리 어긋남 ' + edge.toFixed(1) + ' μm > 범프 지름의 25%']);
+    // 적층: 접합부별 판정 (강의 불량 유형: 미접합·브리지·오픈·IMC 과성장·정렬)
+    let stack = null;
+    if (this.N > 1) {
+      defects.length = 0;
+      if (this.alignErr != null && this.alignErr >= 1.0 && !this.joints.length) defects.push(['MISALIGN', '정렬 잔차 ≥ 1 μm']);
+      stack = this.joints.map(j => {
+        const col = (P.CAP_H0_UM - j.h) / P.CAP_H0_UM, absE = Math.hypot(j.abs[0], j.abs[1]);
+        const d = [];
+        const wet = j.peakT >= P.T_MELT + 20 && j.tal >= 2.0;
+        if (!wet) d.push('NON_WET');
+        if (wet && col > 0.85) d.push('BRIDGE');
+        if (wet && col < 0.15) d.push('OPEN');
+        if (j.imc > P.IMC_LIMIT) d.push('IMC');
+        if (absE > P.ALIGN_ABS_LIMIT) d.push('MISALIGN');
+        return { layer: j.layer, collapse: col, cap_um: j.h, tal: j.tal, remelt: j.remelt, imc_um: j.imc, peakT: j.peakT, abs_um: absE, defects: d };
+      });
+      const KR = { NON_WET: '미접합', BRIDGE: '브리지', OPEN: '오픈', IMC: 'IMC 과성장', MISALIGN: '정렬 초과' };
+      for (const s of stack) for (const d of s.defects) defects.push([d, `${s.layer}층 접합부: ${KR[d]}`]);
+      if (this.state === 'DONE' && stack.length < this.N) defects.push(['INCOMPLETE', '적층 미완료']);
+    }
     const ok = this.state === 'DONE' && defects.length === 0;
     this.result = {
+      stack, layers: this.N, mode: this.N > 1 ? this.r.stackMode : 'single',
       verdict: this.state === 'FAULT' ? '중단' : ok ? '양호(모의)' : '불량 위험(모의)',
       state: this.state, defects, collapse, cap_um: this.h_cap, T_iface_max: this.peak.Ti, T_heater_max: this.peak.Th, TAL_s: this.tal,
       F_max: this.peak.F, F_contact_peak: this.peak.F_contact, p_premelt_MPa: pMax, align_um: this.alignErr, edge_um: edge, time_s: this.t,
@@ -546,7 +706,8 @@
     return m;
   }
 
-  const API = { P, DT, Machine, run, STATES_KR, ALARMS, DEFAULT_RECIPE, CFG_V2, CFG_V3 };
+  STATES_KR.GANG = '일괄 리플로우';
+  const API = { P, DT, Machine, run, STATES_KR, ALARMS, DEFAULT_RECIPE, CFG_V2, CFG_V3, CFG_INFO };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   else root.TCB = API;
 })(typeof self !== 'undefined' ? self : this);
