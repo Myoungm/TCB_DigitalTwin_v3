@@ -97,7 +97,7 @@
       if (kind === 'overheat' || kind === 'imc') { c.fillStyle = '#7b5ea7'; c.fillRect(x + pitch * 0.02, sub - 3 - (kind === 'imc' ? 5 : 3.5), pitch * 0.42, kind === 'imc' ? 5 : 3.5); }
     }
     c.restore();
-    if (kind === 'nonwet') { c.fillStyle = '#c0392b'; c.font = '11px sans-serif'; c.fillText('패드를 적시지 못함', 26, sub + 26 - 12); }
+    if (kind === 'nonwet') { c.fillStyle = '#c0392b'; c.font = '11px sans-serif'; c.fillText('패드를 적시지 못함', w - 130, 14); }
     if (kind === 'nodie') { c.clearRect(0, 0, w, sub - 4); c.fillStyle = '#888'; c.fillRect(w / 2 - 20, 8, 40, 20); c.fillStyle = '#c0392b'; c.font = '12px sans-serif'; c.fillText('빈 툴로 본딩 진행', w / 2 - 48, 48); }
   }
 

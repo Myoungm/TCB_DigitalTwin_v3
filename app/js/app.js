@@ -175,7 +175,7 @@
     c.clearRect(0, 0, W, H);
     $('#stackMode').textContent = m ? (m.N > 1 ? `${m.N}단 · ${m.r.stackMode === 'gang' ? '가접+리플로우' : '순차 TCB'}` : '단일 다이') : '';
     if (!m) return;
-    const nSlots = m.N, base = H - 26, slot = Math.min(36, (base - 30) / nSlots), dieH = slot * 0.55, capMax = slot * 0.45, x0 = 34, w = 120;
+    const nSlots = m.N, base = H - 26, slot = Math.min(36, (base - 30) / nSlots), dieH = slot * 0.55, capMax = slot * 0.45, x0 = 30, w = 96;
     c.fillStyle = '#5a7d4a'; c.fillRect(20, base, W - 40, 14); c.fillStyle = '#fff'; c.font = '10px Malgun Gothic'; c.fillText(`기판 (척 ${m.chuckT.toFixed(0)} °C)`, 26, base + 11);
     const col = T => { const a = Math.max(0, Math.min(1, (T - 25) / 260)); return `hsl(${(0.62 - 0.62 * a) * 360},85%,${45 + 8 * a}%)`; };
     const rows = m.joints.map(j => ({ T: j.T, h: j.h, rem: j.remelt, imc: j.imc, layer: j.layer, molten: j.T >= P.T_MELT }));
@@ -191,7 +191,7 @@
       c.fillStyle = rw.cur ? '#22344f' : '#3a4a63'; c.fillRect(x0 - 6, y - lift, w + 12, dieH);
       c.fillStyle = '#fff'; c.font = '10px Malgun Gothic'; c.fillText(`L${rw.layer}`, x0 - 2, y - lift + dieH - 2);
       c.fillStyle = '#1b2333'; c.font = '10.5px Malgun Gothic';
-      c.fillText(`${rw.T.toFixed(0)}°C · 재용융 ${rw.rem} · 붕괴 ${((1 - rw.h / P.CAP_H0_UM) * 100).toFixed(0)}%`, x0 + w + 14, y - lift + dieH);
+      c.fillText(`${rw.T.toFixed(0)}°C · 용융 ${rw.rem}회 · 붕괴 ${((1 - rw.h / P.CAP_H0_UM) * 100).toFixed(0)}%`, x0 + w + 12, y - lift + dieH);
       if (rw.molten) { c.strokeStyle = '#e4572e'; c.lineWidth = 2; c.strokeRect(x0 - 8, y - lift - 1, w + 16, dieH + ch + 2); }
     });
     for (let i = rows.length; i < nSlots; i++) { y -= slot; c.strokeStyle = '#c9d1dd'; c.setLineDash([3, 3]); c.strokeRect(x0 - 6, y, w + 12, dieH); c.setLineDash([]); }
