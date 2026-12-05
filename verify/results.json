@@ -1,0 +1,920 @@
+{
+ "I01_door": {
+  "v2": {
+   "heat": {
+    "heater_on_with_door_open_s": 3,
+    "final": "DONE",
+    "verdict": "불량 위험(모의)",
+    "alarms": []
+   },
+   "approach": {
+    "auto_restart_after_close_s": 0.001,
+    "final": "DONE",
+    "alarms": [],
+    "paused": false
+   }
+  },
+  "v3": {
+   "heat": {
+    "heater_on_with_door_open_s": 0,
+    "final": "FAULT",
+    "verdict": "중단",
+    "alarms": [
+     "E02"
+    ]
+   },
+   "approach": {
+    "auto_restart_after_close_s": 2.001,
+    "final": "DONE",
+    "alarms": [
+     "W02"
+    ],
+    "paused": true
+   }
+  }
+ },
+ "I02_contact": {
+  "emi_normal/v2": {
+   "runs": 200,
+   "false_contact_runs": 81,
+   "no_die_bond": 43,
+   "fault": 0,
+   "ok": 0
+  },
+  "emi_normal/v2+filter": {
+   "runs": 200,
+   "false_contact_runs": 0,
+   "no_die_bond": 0,
+   "fault": 0,
+   "ok": 0
+  },
+  "emi_normal/v3": {
+   "runs": 200,
+   "false_contact_runs": 0,
+   "no_die_bond": 0,
+   "fault": 0,
+   "ok": 200
+  },
+  "emi_high/v2": {
+   "runs": 200,
+   "false_contact_runs": 192,
+   "no_die_bond": 171,
+   "fault": 0,
+   "ok": 0
+  },
+  "emi_high/v2+filter": {
+   "runs": 200,
+   "false_contact_runs": 0,
+   "no_die_bond": 0,
+   "fault": 0,
+   "ok": 0
+  },
+  "emi_high/v3": {
+   "runs": 200,
+   "false_contact_runs": 0,
+   "no_die_bond": 0,
+   "fault": 0,
+   "ok": 200
+  }
+ },
+ "I03_tal": {
+  "T": [
+   260,
+   280,
+   300,
+   320,
+   340,
+   360
+  ],
+  "v2": {
+   "TAL_s": [
+    7.03,
+    10.24,
+    12.82,
+    15.22,
+    17.52,
+    19.74
+   ],
+   "T_iface_max": [
+    236.4,
+    252.6,
+    268.8,
+    285.1,
+    301.3,
+    317.5
+   ],
+   "cycle_s": [
+    60.2,
+    62.7,
+    65.1,
+    67.4,
+    69.6,
+    71.8
+   ],
+   "TAL_spread_s": 12.71
+  },
+  "v2+talHold": {
+   "TAL_s": [
+    8.77,
+    10.22,
+    11.43,
+    12.49,
+    13.41,
+    14.05
+   ],
+   "T_iface_max": [
+    238.6,
+    252.6,
+    265.9,
+    277.6,
+    287,
+    292.6
+   ],
+   "cycle_s": [
+    62.1,
+    63,
+    64,
+    65,
+    65.9,
+    66.5
+   ],
+   "TAL_spread_s": 5.28
+  },
+  "v3": {
+   "TAL_s": [
+    8.5,
+    9.99,
+    11.23,
+    12.31,
+    13.26,
+    14.05
+   ],
+   "T_iface_max": [
+    236.3,
+    250.3,
+    263.7,
+    275.7,
+    285.6,
+    292.3
+   ],
+   "cycle_s": [
+    61.5,
+    62.3,
+    63.4,
+    64.4,
+    65.3,
+    66
+   ],
+   "TAL_spread_s": 5.55
+  }
+ },
+ "I04_collapse": {
+  "recipes": [
+   {
+    "T": 300,
+    "F": 20
+   },
+   {
+    "T": 330,
+    "F": 50,
+    "F_melt": 10
+   },
+   {
+    "T": 280,
+    "F": 10
+   },
+   {
+    "T": 360,
+    "F": 30
+   }
+  ],
+  "v2": [
+   100,
+   100,
+   100,
+   100
+  ],
+  "v2+bondHeight": [
+   61,
+   95.3,
+   61.1,
+   66.7
+  ],
+  "v3": [
+   61.1,
+   92.6,
+   61.6,
+   60.9
+  ]
+ },
+ "I05_tc_detach": {
+  "v2": {
+   "true_heater_max_C": 421.3,
+   "alarm": null,
+   "detect_after_s": null,
+   "final": "DONE"
+  },
+  "v3": {
+   "true_heater_max_C": 297.7,
+   "alarm": "E05",
+   "detect_after_s": 0.55,
+   "final": "FAULT"
+  }
+ },
+ "I06_heater_open": {
+  "v2": {
+   "alarm": "E99",
+   "stop_after_s": 373,
+   "final": "FAULT"
+  },
+  "v3": {
+   "alarm": "E05",
+   "stop_after_s": 2,
+   "final": "FAULT"
+  }
+ },
+ "I07_loadcell_break": {
+  "v2": {
+   "alarm": "E12",
+   "stop_after_s": 17,
+   "true_force_max_N": 514.5,
+   "time_above_10N_s": 10.7,
+   "final": "FAULT"
+  },
+  "v3": {
+   "alarm": "E09",
+   "stop_after_s": 7.1,
+   "true_force_max_N": 19.8,
+   "time_above_10N_s": 0.8,
+   "final": "FAULT"
+  }
+ },
+ "I08_recovery": {
+  "v2": {
+   "reset_accepted": false,
+   "time_to_ready_s": null
+  },
+  "v3": {
+   "reset_accepted": true,
+   "time_to_ready_s": 7.4
+  }
+ },
+ "I09_thermal": {
+  "v2": {
+   "300C_15Kps": {
+    "overshoot_C": 3.58,
+    "reach_s": 18.81,
+    "sp_meas_gap_max_C": 15.5,
+    "final": "DONE"
+   },
+   "300C_60Kps": {
+    "overshoot_C": -2.13,
+    "reach_s": null,
+    "sp_meas_gap_max_C": 151.9,
+    "final": "DONE"
+   },
+   "400C_60Kps": {
+    "overshoot_C": -2.18,
+    "reach_s": null,
+    "sp_meas_gap_max_C": 204.5,
+    "final": "DONE"
+   }
+  },
+  "v2+thermalFF": {
+   "300C_15Kps": {
+    "overshoot_C": 0.03,
+    "reach_s": 18.2,
+    "sp_meas_gap_max_C": 5.3,
+    "final": "DONE"
+   },
+   "300C_60Kps": {
+    "overshoot_C": 0.05,
+    "reach_s": 11.18,
+    "sp_meas_gap_max_C": 8.6,
+    "final": "DONE"
+   },
+   "400C_60Kps": {
+    "overshoot_C": -0.01,
+    "reach_s": 16.02,
+    "sp_meas_gap_max_C": 8.6,
+    "final": "DONE"
+   }
+  },
+  "v3": {
+   "300C_15Kps": {
+    "overshoot_C": 0.02,
+    "reach_s": 18.2,
+    "sp_meas_gap_max_C": 5.4,
+    "final": "DONE"
+   },
+   "300C_60Kps": {
+    "overshoot_C": 0.05,
+    "reach_s": 11.19,
+    "sp_meas_gap_max_C": 8.6,
+    "final": "DONE"
+   },
+   "400C_60Kps": {
+    "overshoot_C": 0,
+    "reach_s": 16.02,
+    "sp_meas_gap_max_C": 8.6,
+    "final": "DONE"
+   }
+  }
+ },
+ "I10_cte": {
+  "chuck_100": {
+   "v2": 2.96,
+   "v3": -3.88
+  },
+  "chuck_150": {
+   "v2": 6.83,
+   "v3": 0.02
+  },
+  "chuck_200": {
+   "v2": 10.7,
+   "v3": 3.92
+  },
+  "chuck_230": {
+   "v2": 13.03,
+   "v3": 6.27
+  }
+ },
+ "S_stack": {
+  "v2_seq": {
+   "verdict": "불량 위험(모의)",
+   "time_s": 229,
+   "joints": [
+    {
+     "L": 1,
+     "collapse": 100,
+     "remelt": 3,
+     "tal": 43.8,
+     "imc": 1.97,
+     "align": 0.78,
+     "defects": [
+      "BRIDGE"
+     ]
+    },
+    {
+     "L": 2,
+     "collapse": 100,
+     "remelt": 2,
+     "tal": 34.2,
+     "imc": 1.81,
+     "align": 1.23,
+     "defects": [
+      "BRIDGE",
+      "MISALIGN"
+     ]
+    },
+    {
+     "L": 3,
+     "collapse": 100,
+     "remelt": 1,
+     "tal": 22.8,
+     "imc": 1.58,
+     "align": 1.98,
+     "defects": [
+      "BRIDGE",
+      "MISALIGN"
+     ]
+    },
+    {
+     "L": 4,
+     "collapse": 100,
+     "remelt": 1,
+     "tal": 24.1,
+     "imc": 1.78,
+     "align": 2.38,
+     "defects": [
+      "BRIDGE",
+      "MISALIGN"
+     ]
+    }
+   ]
+  },
+  "v3_seq": {
+   "verdict": "불량 위험(모의)",
+   "time_s": 230,
+   "joints": [
+    {
+     "L": 1,
+     "collapse": 88,
+     "remelt": 4,
+     "tal": 38.7,
+     "imc": 1.78,
+     "align": 0.08,
+     "defects": [
+      "BRIDGE"
+     ]
+    },
+    {
+     "L": 2,
+     "collapse": 69,
+     "remelt": 3,
+     "tal": 32.2,
+     "imc": 1.67,
+     "align": 0.01,
+     "defects": []
+    },
+    {
+     "L": 3,
+     "collapse": 66,
+     "remelt": 2,
+     "tal": 23.1,
+     "imc": 1.46,
+     "align": 0.11,
+     "defects": []
+    },
+    {
+     "L": 4,
+     "collapse": 53,
+     "remelt": 1,
+     "tal": 12.2,
+     "imc": 1.11,
+     "align": 0.29,
+     "defects": []
+    }
+   ]
+  },
+  "v3_gang": {
+   "verdict": "양호(모의)",
+   "time_s": 249,
+   "joints": [
+    {
+     "L": 1,
+     "collapse": 30,
+     "remelt": 1,
+     "tal": 40,
+     "imc": 1.81,
+     "align": 0.21,
+     "defects": []
+    },
+    {
+     "L": 2,
+     "collapse": 30,
+     "remelt": 1,
+     "tal": 38.9,
+     "imc": 1.76,
+     "align": 0.21,
+     "defects": []
+    },
+    {
+     "L": 3,
+     "collapse": 30,
+     "remelt": 1,
+     "tal": 37.1,
+     "imc": 1.68,
+     "align": 0.21,
+     "defects": []
+    },
+    {
+     "L": 4,
+     "collapse": 30,
+     "remelt": 1,
+     "tal": 34.2,
+     "imc": 1.57,
+     "align": 0.21,
+     "defects": []
+    }
+   ]
+  },
+  "v3_seq_relAlign": {
+   "verdict": "불량 위험(모의)",
+   "time_s": 230,
+   "joints": [
+    {
+     "L": 1,
+     "collapse": 88,
+     "remelt": 4,
+     "tal": 38.7,
+     "imc": 1.78,
+     "align": 0.48,
+     "defects": [
+      "BRIDGE"
+     ]
+    },
+    {
+     "L": 2,
+     "collapse": 69,
+     "remelt": 3,
+     "tal": 32.2,
+     "imc": 1.67,
+     "align": 1.03,
+     "defects": [
+      "MISALIGN"
+     ]
+    },
+    {
+     "L": 3,
+     "collapse": 66,
+     "remelt": 2,
+     "tal": 23.1,
+     "imc": 1.46,
+     "align": 1.68,
+     "defects": [
+      "MISALIGN"
+     ]
+    },
+    {
+     "L": 4,
+     "collapse": 53,
+     "remelt": 1,
+     "tal": 12.2,
+     "imc": 1.11,
+     "align": 2.13,
+     "defects": [
+      "MISALIGN"
+     ]
+    }
+   ]
+  },
+  "v2_seq_8": {
+   "verdict": "불량 위험(모의)",
+   "time_s": 460,
+   "joints": [
+    {
+     "L": 1,
+     "collapse": 100,
+     "remelt": 4,
+     "tal": 48.5,
+     "imc": 2.04,
+     "align": 0.78,
+     "defects": [
+      "BRIDGE"
+     ]
+    },
+    {
+     "L": 2,
+     "collapse": 100,
+     "remelt": 4,
+     "tal": 45.7,
+     "imc": 1.98,
+     "align": 1.23,
+     "defects": [
+      "BRIDGE",
+      "MISALIGN"
+     ]
+    },
+    {
+     "L": 3,
+     "collapse": 100,
+     "remelt": 4,
+     "tal": 41.2,
+     "imc": 1.9,
+     "align": 1.98,
+     "defects": [
+      "BRIDGE",
+      "MISALIGN"
+     ]
+    },
+    {
+     "L": 4,
+     "collapse": 100,
+     "remelt": 4,
+     "tal": 50.8,
+     "imc": 2.23,
+     "align": 2.38,
+     "defects": [
+      "BRIDGE",
+      "MISALIGN"
+     ]
+    },
+    {
+     "L": 5,
+     "collapse": 100,
+     "remelt": 4,
+     "tal": 37.5,
+     "imc": 1.68,
+     "align": 3,
+     "defects": [
+      "BRIDGE",
+      "MISALIGN"
+     ]
+    },
+    {
+     "L": 6,
+     "collapse": 100,
+     "remelt": 3,
+     "tal": 31.2,
+     "imc": 1.55,
+     "align": 3.55,
+     "defects": [
+      "BRIDGE",
+      "MISALIGN"
+     ]
+    },
+    {
+     "L": 7,
+     "collapse": 100,
+     "remelt": 2,
+     "tal": 22.7,
+     "imc": 1.36,
+     "align": 4.05,
+     "defects": [
+      "BRIDGE",
+      "MISALIGN"
+     ]
+    },
+    {
+     "L": 8,
+     "collapse": 100,
+     "remelt": 1,
+     "tal": 12.1,
+     "imc": 1.05,
+     "align": 4.81,
+     "defects": [
+      "BRIDGE",
+      "MISALIGN"
+     ]
+    }
+   ]
+  },
+  "v3_seq_8": {
+   "verdict": "불량 위험(모의)",
+   "time_s": 460,
+   "joints": [
+    {
+     "L": 1,
+     "collapse": 91,
+     "remelt": 5,
+     "tal": 43,
+     "imc": 1.84,
+     "align": 0.08,
+     "defects": [
+      "BRIDGE"
+     ]
+    },
+    {
+     "L": 2,
+     "collapse": 75,
+     "remelt": 5,
+     "tal": 42.9,
+     "imc": 1.84,
+     "align": 0.01,
+     "defects": []
+    },
+    {
+     "L": 3,
+     "collapse": 75,
+     "remelt": 4,
+     "tal": 39.3,
+     "imc": 1.77,
+     "align": 0.11,
+     "defects": []
+    },
+    {
+     "L": 4,
+     "collapse": 75,
+     "remelt": 4,
+     "tal": 38.2,
+     "imc": 1.72,
+     "align": 0.29,
+     "defects": []
+    },
+    {
+     "L": 5,
+     "collapse": 73,
+     "remelt": 4,
+     "tal": 36.4,
+     "imc": 1.65,
+     "align": 0.07,
+     "defects": []
+    },
+    {
+     "L": 6,
+     "collapse": 70,
+     "remelt": 3,
+     "tal": 30.6,
+     "imc": 1.53,
+     "align": 0.31,
+     "defects": []
+    },
+    {
+     "L": 7,
+     "collapse": 67,
+     "remelt": 2,
+     "tal": 22.4,
+     "imc": 1.34,
+     "align": 0.22,
+     "defects": []
+    },
+    {
+     "L": 8,
+     "collapse": 58,
+     "remelt": 1,
+     "tal": 12,
+     "imc": 1.04,
+     "align": 0.08,
+     "defects": []
+    }
+   ]
+  },
+  "v3_gang_8": {
+   "verdict": "양호(모의)",
+   "time_s": 384,
+   "joints": [
+    {
+     "L": 1,
+     "collapse": 30,
+     "remelt": 1,
+     "tal": 43.3,
+     "imc": 1.96,
+     "align": 0.21,
+     "defects": []
+    },
+    {
+     "L": 2,
+     "collapse": 30,
+     "remelt": 1,
+     "tal": 43.1,
+     "imc": 1.95,
+     "align": 0.21,
+     "defects": []
+    },
+    {
+     "L": 3,
+     "collapse": 30,
+     "remelt": 1,
+     "tal": 42.7,
+     "imc": 1.93,
+     "align": 0.21,
+     "defects": []
+    },
+    {
+     "L": 4,
+     "collapse": 30,
+     "remelt": 1,
+     "tal": 42,
+     "imc": 1.9,
+     "align": 0.21,
+     "defects": []
+    },
+    {
+     "L": 5,
+     "collapse": 30,
+     "remelt": 1,
+     "tal": 41.1,
+     "imc": 1.86,
+     "align": 0.21,
+     "defects": []
+    },
+    {
+     "L": 6,
+     "collapse": 30,
+     "remelt": 1,
+     "tal": 39.7,
+     "imc": 1.8,
+     "align": 0.21,
+     "defects": []
+    },
+    {
+     "L": 7,
+     "collapse": 30,
+     "remelt": 1,
+     "tal": 37.7,
+     "imc": 1.71,
+     "align": 0.21,
+     "defects": []
+    },
+    {
+     "L": 8,
+     "collapse": 30,
+     "remelt": 1,
+     "tal": 34.7,
+     "imc": 1.59,
+     "align": 0.21,
+     "defects": []
+    }
+   ]
+  },
+  "align_mc": {
+   "relative(v2)": {
+    "mean_worst_um": 2.25,
+    "sd": 0.3,
+    "exceed_1um": 50,
+    "runs": 50
+   },
+   "global+comp(v3)": {
+    "mean_worst_um": 0.21,
+    "sd": 0.05,
+    "exceed_1um": 0,
+    "runs": 50
+   }
+  },
+  "sweep_bottom": {
+   "layers": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "seq": [
+    {
+     "collapse": 61,
+     "remelt": 1,
+     "imc": null
+    },
+    {
+     "collapse": 80,
+     "remelt": 2,
+     "imc": 1.44,
+     "tal": 21.8
+    },
+    {
+     "collapse": 84,
+     "remelt": 3,
+     "imc": 1.65,
+     "tal": 31.2
+    },
+    {
+     "collapse": 88,
+     "remelt": 4,
+     "imc": 1.78,
+     "tal": 38.7
+    },
+    {
+     "collapse": 91,
+     "remelt": 5,
+     "imc": 1.84,
+     "tal": 43
+    },
+    {
+     "collapse": 91,
+     "remelt": 5,
+     "imc": 1.84,
+     "tal": 43
+    },
+    {
+     "collapse": 91,
+     "remelt": 5,
+     "imc": 1.84,
+     "tal": 43
+    },
+    {
+     "collapse": 91,
+     "remelt": 5,
+     "imc": 1.84,
+     "tal": 43
+    }
+   ],
+   "gang": [
+    {
+     "collapse": 61,
+     "remelt": 1,
+     "imc": null
+    },
+    {
+     "collapse": 30,
+     "remelt": 1,
+     "imc": 1.59,
+     "tal": 35.2
+    },
+    {
+     "collapse": 30,
+     "remelt": 1,
+     "imc": 1.72,
+     "tal": 38.1
+    },
+    {
+     "collapse": 30,
+     "remelt": 1,
+     "imc": 1.81,
+     "tal": 40
+    },
+    {
+     "collapse": 30,
+     "remelt": 1,
+     "imc": 1.87,
+     "tal": 41.3
+    },
+    {
+     "collapse": 30,
+     "remelt": 1,
+     "imc": 1.91,
+     "tal": 42.2
+    },
+    {
+     "collapse": 30,
+     "remelt": 1,
+     "imc": 1.94,
+     "tal": 42.9
+    },
+    {
+     "collapse": 30,
+     "remelt": 1,
+     "imc": 1.96,
+     "tal": 43.3
+    }
+   ]
+  }
+ },
+ "determinism": {
+  "identical": true,
+  "rows": 23030
+ }
+}
