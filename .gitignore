@@ -4,3 +4,4 @@ video/_frames/
 video/_tmp/
 verify/_scratch/
 report/~$*
+video/*.mp4
