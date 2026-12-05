@@ -169,6 +169,7 @@
   Machine.prototype.ev = function (msg) { this.events.push({ t: +this.t.toFixed(3), state: this.state, msg }); };
   Machine.prototype.go = function (s, note) {
     this.prevState = this.state; this.state = s; this.elapsed = 0; this.sub = 0;
+    if (s === 'HEAT') this.hadDie = !!this.dieOnTool;          // 판정용: 가열 시작 시점에 툴에 다이가 있었는가
     this.ev((STATES_KR[s] || s) + (note ? ' — ' + note : ''));
   };
   Machine.prototype.alarm = function (code, extra) {
@@ -615,7 +616,7 @@
     this.Ti = P.T_AMB; this.Ti_est = P.T_AMB; this.h_cap = P.CAP_H0_UM; this.imc = P.IMC_X0; this.remelt = 0; this.wasMolten = false;
     this.talCur = 0; this.peakTiCur = 0; this.peakFCur = 0; this.tal_est = 0;
     this.contact = false; this.meltDetected = false; this.gapHold = false; this.zMelt = null; this.zMeltRef = null; this.collapseEst = null;
-    this.vacuum = false; this.dieOnTool = false; this.dieBonded = false; this.diePresent = true; this.pickRetry = 0;
+    this.vacuum = false; this.dieOnTool = false; this.dieBonded = false; this.diePresent = true; this.pickRetry = 0; this.hadDie = false;
     this.F_sp = 0; this.integF = 0; this.integT = 0; this.T_sp = Math.min(this.T_sp, this.Th_meas || 25); this.Tsp_prev = this.T_sp;
     this.offset = [4.0 + 2 * this.rng.n(), -3.0 + 2 * this.rng.n()]; this.angle = 0.7 + 0.2 * this.rng.n(); this.alignErr = null; this.absCur = null;
     this.Jest = this.joints.map(j => j.T);
@@ -705,7 +706,7 @@
   };
 
   // 다이가 실제로 붙어 있는 상태로 본딩에 들어갔는지 (v2 흡착 미확인 버그 판정용)
-  Object.defineProperty(Machine.prototype, 'diePresentOnBond', { get() { return this.dieOnTool || this.dieBonded; } });
+  Object.defineProperty(Machine.prototype, 'diePresentOnBond', { get() { return this.hadDie || this.dieOnTool || this.dieBonded; } });
 
   // ================================================================== 헬퍼
   function run(recipe, cfg, seed, opts) {
