@@ -337,9 +337,9 @@
   // ---- 온도 제어
   Machine.prototype.tempControl = function (active) {
     const meas = this.Th_meas;
-    if (!active || !this.io.coolant || Number.isNaN(meas)) { this.heater = 0; this.integT = 0; return; }
-    const err = this.T_sp - meas;
-    if (!this.cfg.thermalFF) {                                            // v2 그대로 (조건부 적분)
+    if (!active || !this.io.coolant || Number.isNaN(meas)) { this.heater = 0; this.integT = 0; this.Tsp_lag = undefined; return; }
+    if (!this.cfg.thermalFF) {
+      const err = this.T_sp - meas;                                            // v2 그대로 (조건부 적분)
       const cand = this.integT + err * DT;
       const raw = 6.0 * err + 0.25 * cand;
       if ((raw > 0 && raw < 200) || (raw >= 200 && err < 0) || (raw <= 0 && err > 0)) this.integT = cand;
@@ -349,6 +349,9 @@
     // v3: 모델 기반 피드포워드 + PI + 백계산 안티와인드업
     const dTsp = (this.T_sp - this.Tsp_prev) / DT; this.Tsp_prev = this.T_sp;
     const ff = P.G_H * (this.T_sp - P.T_AMB) + P.C_H * dTsp + (this.dieOnTool || this.dieBonded ? P.G_HI * (this.T_sp - this.Ti_est) : 0);
+    // 열전대 지연(τ 0.3 s)을 아는 만큼 비교 기준도 같은 지연을 거친 설정치로 → 램프 중 적분 누적(오버슈트 원인) 제거
+    this.Tsp_lag = (this.Tsp_lag === undefined ? meas : this.Tsp_lag) + (this.T_sp - (this.Tsp_lag === undefined ? meas : this.Tsp_lag)) * DT / P.TC_TAU;
+    const err = this.Tsp_lag - meas;
     const kp = 3.0, ki = 0.8, kb = 2.0;
     const u = ff + kp * err + ki * this.integT;
     const us = clip(u, 0, P.P_MAX);
@@ -536,7 +539,14 @@
       if (this.F > this.peak.F_contact && st === 'LOAD') this.peak.F_contact = this.F;
       if (st === 'LOAD' && this.elapsed > 10) return this.fault('E12');
       if (st === 'LOAD' && Math.abs(this.Ffilt() - r.F) < 0.3 && this.elapsed > 0.5) this.go('HEAT', `하중 ${r.F} N 도달 → 가열`);
-      if (st === 'HEAT' || st === 'HOLD') this.T_sp = Math.min(r.T, this.T_sp + r.ramp * DT);
+      if (st === 'HEAT' || st === 'HOLD') {
+        let ramp = r.ramp;
+        if (c.thermalFF) {   // v3 기준 거버너: 히터 출력 여유로 낼 수 있는 승온률까지만 설정치를 올림 (포화·와인드업 방지)
+          const loss = P.G_H * (this.T_sp - P.T_AMB) + (this.dieOnTool || this.dieBonded ? P.G_HI * Math.max(0, this.T_sp - this.Ti_est) : 0);
+          ramp = Math.min(ramp, Math.max(1, 0.85 * (P.P_MAX - loss) / P.C_H));
+        }
+        this.T_sp = Math.min(r.T, this.T_sp + ramp * DT);
+      }
       const talMode = c.talHold && !tack;
       if (st === 'HEAT') {
         const ready = talMode ? this.Ti_est >= P.T_MELT : (this.T_sp >= r.T && Math.abs(this.Th_meas - r.T) < 2);
