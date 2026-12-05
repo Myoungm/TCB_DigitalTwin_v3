@@ -292,7 +292,7 @@
     const seen = new Set();
     function next() {
       const t0 = performance.now();
-      while (i < cells.length && performance.now() - t0 < 60) {
+      while (i < cells.length && performance.now() - t0 < 30) {      // 30 ms씩 계산 후 양보 → 지도 계산 중에도 화면·조작이 멈추지 않음
         const cell = cells[i];
         const rec = Object.assign({}, base, { T: cell.T, F: cell.F, F_melt: cell.F });
         if (mode === 'gang4') Object.assign(rec, { T_tack: Math.min(cell.T, 215), F_tack: cell.F });
@@ -310,7 +310,7 @@
       $('#winProg').textContent = `${i} / ${cells.length}`;
       $('#winLegend').innerHTML = '<b>판정</b>' + [...seen].map(k => `<div><i style="background:${WCOL[k]}"></i>${WKR[k] || k}</div>`).join('') +
         `<p class="hint">칸 숫자: ${stack ? '가장 많이 붕괴한 층의 붕괴율' : '계면 최고 온도'}</p>`;
-      if (i < cells.length) setTimeout(next, 0); else winBusy = false;
+      if (i < cells.length) setTimeout(next, 12); else winBusy = false;
     }
     next();
   }
@@ -343,7 +343,7 @@
 
   // 자동 녹화·검증용 핸들
   window.APP = {
-    get m() { return m; }, scene, start: () => { newMachine(); running = true; }, setSpeed: s => { speed = s; },
+    get m() { return m; }, scene, start: () => { newMachine(); running = true; $('#resultBox').innerHTML = '진행 중…'; }, setSpeed: s => { speed = s; },
     preset: (p, extra) => applyPreset(p, extra), setVer: v => { ver = v; buildCfg(); }, showTab, runCompare, runWindow,
     setCam: c => scene.setCam(c), setDoor: on => { $('#ioDoor').checked = on; if (m) m.io.door = on; },
     fault: (k, on) => { faultState[k] = on; $$('#faults button').forEach(b => b.classList.toggle('on', !!faultState[b.dataset.k])); if (m) m.faults[k] = on; },
