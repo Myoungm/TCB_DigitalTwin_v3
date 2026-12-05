@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+video/_frames/
+video/_tmp/
+verify/_scratch/
+report/~$*
