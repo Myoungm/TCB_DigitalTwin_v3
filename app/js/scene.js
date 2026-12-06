@@ -47,6 +47,8 @@
       if (isCover) { this.coverMeshes.push(m); m.visible = false; }
     }
     this.root.rotation.x = -Math.PI / 2;      // CAD z-up → y-up
+    // CAD의 'die'는 중간 도면에서 툴 아래 고정 위치(z 131)에 그린 표시용 형상 → 공정 다이는 아래 dieTool/stackMeshes가 그리므로 숨김
+    if (this.parts.die) this.parts.die.visible = false;
 
     // 공정 소품: 다이(툴에 흡착), 적층 다이, 트레이 다이
     this.dieMat = new T3.MeshStandardMaterial({ color: 0x3a4a63, metalness: 0.5, roughness: 0.35 });
@@ -123,9 +125,10 @@
   Scene.prototype.update = function (m) {
     const P = root.TCB.P, ref = root.TCB_MESH.ref;
     const tv = 0.5;                                          // 화면용 다이 두께 (박형 다이도 0.5 mm로 과장 표시)
+    const OFF = ref.Z_SUB_TOP - P.Z_SUB_TOP;                 // 엔진 z 기준(기판 윗면 96 mm) → CAD z 기준(112 mm) 보정
     const carrying = m.dieOnTool || m.dieBonded;
     const visExtra = carrying ? (m.joints.length + 1) * (tv - m.dieT) : 0;   // 화면 두께 과장분만큼 툴 높이 보정
-    this.groups.z.position.set(0, 0, m.zt + visExtra - ref.ZT_SAFE);
+    this.groups.z.position.set(0, 0, Math.min(m.zt + OFF, ref.ZT_MAX) + visExtra - ref.ZT_SAFE);   // 원점 170 mm는 CAD 행정 끝으로 제한
     this.groups.x.position.set(m.x, 0, 0);
     this.groups.optics.position.set(m.optics, 0, 0);
     // 툴의 다이
@@ -138,13 +141,13 @@
       const s = new T3.Mesh(new T3.BoxGeometry(10, 10, tv), this.dieMat.clone()); this.groups.x.add(s); this.stackMeshes.push(s);
     }
     while (this.stackMeshes.length > want) { const s = this.stackMeshes.pop(); this.groups.x.remove(s); }
-    this.stackMeshes.forEach((s, i) => { s.position.set(0, 0, P.Z_SUB_TOP + tv * i + tv / 2); s.material.color.copy(jointColor(i < m.joints.length ? m.joints[i].T : m.Ti)); });
+    this.stackMeshes.forEach((s, i) => { s.position.set(0, 0, ref.Z_SUB_TOP + tv * i + tv / 2); s.material.color.copy(jointColor(i < m.joints.length ? m.joints[i].T : m.Ti)); });
     // 트레이 다이 (남은 개수)
     const left = m.N - m.joints.length - (carrying ? 1 : 0);
     const nTray = Math.max(0, Math.min(8, left));
     while (this.trayDies.length < nTray) { const s = new T3.Mesh(new T3.BoxGeometry(10, 10, tv), this.dieMat.clone()); this.groups.x.add(s); this.trayDies.push(s); }
     while (this.trayDies.length > nTray) { const s = this.trayDies.pop(); this.groups.x.remove(s); }
-    this.trayDies.forEach((s, i) => { s.position.set(ref.DIE_TRAY_OFFSET_X + (i === 0 ? 0 : 0), i === 0 ? 0 : 14 * i, P.ZT_BOND - tv / 2); });
+    this.trayDies.forEach((s, i) => { s.position.set(ref.DIE_TRAY_OFFSET_X + (i === 0 ? 0 : 0), i === 0 ? 0 : 14 * i, ref.Z_SUB_TOP + tv / 2); });
     // 히터·툴 발열 색
     for (const n in this.heatOrig) this.parts[n].material.color.copy(heatColor(m.Th, this.heatOrig[n]));
   };
