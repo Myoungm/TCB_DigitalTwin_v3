@@ -26,7 +26,7 @@
 
 ## 실행
 
-- **웹 트윈**: `app/index.html`을 브라우저로 연다. 서버가 필요 없다(`file://`에서 동작).
+- **웹 트윈**: `app/index.html`을 브라우저로 연다. 서버가 필요 없다(`file://`에서 동작). GitHub Pages를 켜면 저장소 주소로도 열린다(루트 `index.html`이 `app/`으로 이동).
   - URL 파라미터 예: `index.html?preset=gang4&ver=v3&autostart=1&speed=20`
   - 탭:
     - ① 장비 운전: 3D CAD 애니메이션, 레시피, 고장 주입, 경보·복구, CSV 로그
