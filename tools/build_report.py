@@ -113,7 +113,7 @@ t = doc.add_paragraph("TCB Digital Twin v3", style="Title"); t.alignment = WD_AL
 P("단일 다이 TCB 장비에서 HBM 적층 본더로", 15, NAVY, WD_ALIGN_PARAGRAPH.CENTER)
 P("— 내 중간 프로토타입(v2)을 적층 공정으로 몰아붙여 결함을 찾고, 고치고, 숫자로 증명한 기록 —", 10.5, GRAY, WD_ALIGN_PARAGRAPH.CENTER)
 for _ in range(9): doc.add_paragraph()
-P("정명진", 12, None, WD_ALIGN_PARAGRAPH.CENTER, 2)
+P("정명진 (20251325)", 12, None, WD_ALIGN_PARAGRAPH.CENTER, 2)
 P("2026. 12. 9.", 10.5, GRAY, WD_ALIGN_PARAGRAPH.CENTER, 2)
 P("제출물: 기술 보고서(본 문서) · 웹 디지털 트윈(app/index.html) · 발표 자료 · 음성 해설 시뮬레이션 영상 · GitHub 저장소 github.com/Myoungm/TCB_DigitalTwin_v3 (웹 실행: myoungm.github.io/TCB_DigitalTwin_v3)", 9, GRAY, WD_ALIGN_PARAGRAPH.CENTER)
 pagebreak()
