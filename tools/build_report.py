@@ -115,7 +115,7 @@ P("— 내 중간 프로토타입(v2)을 적층 공정으로 몰아붙여 결함
 for _ in range(9): doc.add_paragraph()
 P("정명진", 12, None, WD_ALIGN_PARAGRAPH.CENTER, 2)
 P("2026. 12. 9.", 10.5, GRAY, WD_ALIGN_PARAGRAPH.CENTER, 2)
-P("제출물: 기술 보고서(본 문서) · 웹 디지털 트윈(app/index.html) · 발표 자료 · 음성 해설 시뮬레이션 영상 · GitHub 저장소", 9, GRAY, WD_ALIGN_PARAGRAPH.CENTER)
+P("제출물: 기술 보고서(본 문서) · 웹 디지털 트윈(app/index.html) · 발표 자료 · 음성 해설 시뮬레이션 영상 · GitHub 저장소 github.com/Myoungm/TCB_DigitalTwin_v3 (웹 실행: myoungm.github.io/TCB_DigitalTwin_v3)", 9, GRAY, WD_ALIGN_PARAGRAPH.CENTER)
 pagebreak()
 
 # ================================================================= 요약
@@ -341,7 +341,7 @@ T([["목적", "방법"],
    ["검증 재현", "node verify/issues.js → verify/results.json, verify/logs/*.csv"],
    ["그림 재생성", "python tools/make_figures.py → report/figs/"],
    ["CAD 메시 재생성", "cadquery 환경에서 python tools/export_meshes.py <중간 소스 폴더> app/assets/tcb_mesh.js"],
-   ["개발 이력", "GitHub 저장소 커밋 이력과 docs/TROUBLESHOOTING.md"]], [3.4, 13.2])
+   ["개발 이력", "GitHub 저장소(github.com/Myoungm/TCB_DigitalTwin_v3) 커밋 이력과 docs/TROUBLESHOOTING.md"]], [3.4, 13.2])
 H("부록 B. 강의·과제 근거")
 T([["근거", "본문 사용처"],
    ["칩렛 기술 강의(12/03) p13~14, p23 — HBM·3D 적층", "1.2절 적층 확장의 동기"],

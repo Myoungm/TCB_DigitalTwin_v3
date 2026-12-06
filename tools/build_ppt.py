@@ -341,7 +341,7 @@ text(s, 0.8, 1.5, 11.8, 1.2, "장비를 아무리 잘 제어해도,\n공정 구�
 text(s, 0.8, 3.3, 11.8, 1.0, "설계 계산은 끝나는 것이 아니라 다음 설계의 입력이 된다 — 중간의 1.36 μm처럼", 22, ICE)
 box(s, 0.8, 4.7, 11.75, 1.6, RGBColor(0x1C, 0x2D, 0x47))
 text(s, 1.1, 4.9, 11.2, 1.3, [("**시연**  app/index.html → 프리셋 'HBM 4단 · 순차 TCB'를 v2로 실행 → 고장 주입 → v3로 전환 → '가접+일괄 리플로우'", {"size": 15, "color": WHITE}),
-                              ("GitHub 저장소 · 기술 보고서 · 음성 해설 시뮬레이션 영상 함께 제출", {"size": 13, "color": ICE})])
+                              ("github.com/Myoungm/TCB_DigitalTwin_v3  ·  웹 실행 myoungm.github.io/TCB_DigitalTwin_v3", {"size": 13, "color": ICE})])
 foot(s, 16, True)
 s.notes_slide.notes_text_frame.text = "정리하겠습니다. 첫째, 장비를 아무리 잘 제어해도 공정 구조가 만드는 문제는 공정 전략을 바꿔야 풀립니다. 둘째, 중간에 계산한 숫자가 기말의 결함 원인으로 돌아왔듯, 설계 계산은 다음 설계의 입력입니다. 이제 트윈으로 직접 보여드리겠습니다."
 
