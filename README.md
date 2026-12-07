@@ -36,7 +36,7 @@
     - ③ 공정 윈도우
     - ④ 불량 아틀라스: 강의 불량 유형 ↔ 장비 변수 ↔ 재현 버튼
 - **검증 재현**: `node verify/issues.js` → `verify/results.json`, `verify/logs/*.csv`
-- **그림 재생성**: `python tools/make_figures.py` (결과 그래프) · `python tools/make_concepts.py` (배경 개념도) → `report/figs/*.png`
+- **그림 재생성**: `python tools/make_figures2.py paper` (보고서용 흑백) · `python tools/make_figures2.py en` (발표용 영문) → `report/figs_paper`, `report/figs_en`
 - **CAD 메시 재생성**: cadquery 환경에서 `python tools/export_meshes.py <중간 소스 폴더> app/assets/tcb_mesh.js`
 
 ## 구조

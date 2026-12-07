@@ -1,522 +1,425 @@
-"""기술 보고서 생성: verify/results.json + report/figs + report/shots → report/TCB_DigitalTwin_v3_기술보고서.docx
-처음 읽는 사람도 따라올 수 있게: 배경 지식 → 문제 → 방법 → 결과(트러블슈팅) → 한계 순서, 용어 풀이와 그래프 읽는 법 포함.
-수치는 results.json에서 직접 읽어 본문과 검증 결과가 어긋나지 않게 한다."""
+"""기술 보고서(논문 형식) 생성: verify/results.json + report/figs_paper + report/shots → report/TCB_DigitalTwin_v3_기술보고서.docx
+흑백, 단일 단, 번호 매긴 절·표·그림·식, 참고문헌. 본문 수치는 results.json에서 직접 읽는다."""
 import json, os, re
 from docx import Document
-from docx.shared import Pt, Cm, RGBColor
-from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK
+from docx.shared import Pt, Cm
+from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK, WD_TAB_ALIGNMENT
 from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.oxml.ns import qn
 from docx.oxml import OxmlElement
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 R = json.load(open(os.path.join(ROOT, "verify", "results.json"), encoding="utf-8"))
-FIG = lambda n: os.path.join(ROOT, "report", "figs", n)
+FIG = lambda n: os.path.join(ROOT, "report", "figs_paper", n)
 SHOT = lambda n: os.path.join(ROOT, "report", "shots", n)
 OUT = os.path.join(ROOT, "report", "TCB_DigitalTwin_v3_기술보고서.docx")
-NAVY = RGBColor(0x1B, 0x2A, 0x4A); GRAY = RGBColor(0x59, 0x59, 0x59); BLUE = RGBColor(0x1F, 0x5F, 0xB0); FONT = "맑은 고딕"
-URL, WEB = "github.com/Myoungm/TCB_DigitalTwin_v3", "myoungm.github.io/TCB_DigitalTwin_v3"
+KO, LAT = "바탕", "Times New Roman"
+URL, WEB = "https://github.com/Myoungm/TCB_DigitalTwin_v3", "https://myoungm.github.io/TCB_DigitalTwin_v3/"
 
 doc = Document()
 sec = doc.sections[0]
 sec.page_width, sec.page_height = Cm(21.0), Cm(29.7)
-sec.left_margin = sec.right_margin = Cm(2.2); sec.top_margin = Cm(2.0); sec.bottom_margin = Cm(2.0)
-W = 21.0 - 4.4
+sec.left_margin = sec.right_margin = Cm(2.5); sec.top_margin = Cm(2.5); sec.bottom_margin = Cm(2.3)
+W = 21.0 - 5.0
 
 
-def set_font(style, size, bold=False, color=None):
-    style.font.name = FONT; style.font.size = Pt(size); style.font.bold = bold
-    style.element.rPr.rFonts.set(qn("w:eastAsia"), FONT)
-    if color is not None: style.font.color.rgb = color
+def font(obj, size=None, bold=None, italic=None):
+    obj.font.name = LAT
+    rpr = obj.element.get_or_add_rPr() if hasattr(obj, "element") else obj._element.get_or_add_rPr()
+    rf = rpr.find(qn("w:rFonts"))
+    if rf is None: rf = OxmlElement("w:rFonts"); rpr.append(rf)
+    rf.set(qn("w:eastAsia"), KO); rf.set(qn("w:ascii"), LAT); rf.set(qn("w:hAnsi"), LAT)
+    if size: obj.font.size = Pt(size)
+    if bold is not None: obj.font.bold = bold
+    if italic is not None: obj.font.italic = italic
 
 
 st = doc.styles
-set_font(st["Normal"], 10.5)
-st["Normal"].paragraph_format.space_after = Pt(5); st["Normal"].paragraph_format.line_spacing = 1.35
-for name, size, before, after in (("Heading 1", 16, 18, 8), ("Heading 2", 12.5, 12, 5), ("Heading 3", 11, 10, 3)):
-    s = st[name]; set_font(s, size, True, NAVY)
-    s.paragraph_format.space_before = Pt(before); s.paragraph_format.space_after = Pt(after); s.paragraph_format.keep_with_next = True
-set_font(st["Title"], 24, True, NAVY)
-set_font(st["Caption"], 9, False, GRAY)
+font(st["Normal"], 10)
+pf = st["Normal"].paragraph_format; pf.space_after = Pt(0); pf.line_spacing = 1.45
+for name, size in (("Heading 1", 11.5), ("Heading 2", 10.5)):
+    s = st[name]; font(s, size, True); s.font.color.rgb = None
+    s.element.rPr.find(qn("w:color")) is not None and s.element.rPr.remove(s.element.rPr.find(qn("w:color")))
+    s.paragraph_format.space_before = Pt(14 if name == "Heading 1" else 9); s.paragraph_format.space_after = Pt(5)
+    s.paragraph_format.keep_with_next = True; s.paragraph_format.line_spacing = 1.2
+font(st["Caption"], 9, False, False); st["Caption"].font.color.rgb = None
+for e in st["Caption"].element.rPr.findall(qn("w:color")): st["Caption"].element.rPr.remove(e)
 
 
-def runs(p, text, size=None, color=None):
-    """**굵게** 표기를 지원하는 문단 채우기"""
-    for i, part in enumerate(re.split(r"\*\*", text)):
-        if not part: continue
-        r = p.add_run(part); r.bold = (i % 2 == 1)
-        r.font.name = FONT; r._element.rPr.rFonts.set(qn("w:eastAsia"), FONT)
-        if size: r.font.size = Pt(size)
-        if color is not None: r.font.color.rgb = color
+def runs(p, text, size=None):
+    """**굵게**, _기울임_ 지원"""
+    for tok in re.split(r"(\*\*[^*]+\*\*|_\{[^}]+\})", text):
+        if not tok: continue
+        if tok.startswith("**"): r = p.add_run(tok[2:-2]); r.bold = True
+        elif tok.startswith("_{"): r = p.add_run(tok[2:-1]); r.font.subscript = True
+        else: r = p.add_run(tok)
+        font(r, size)
     return p
 
 
-def P(text, size=None, color=None, align=None, after=None):
-    p = runs(doc.add_paragraph(), text, size, color)
-    if align is not None: p.alignment = align
-    if after is not None: p.paragraph_format.space_after = Pt(after)
+def P(text, indent=True, align=WD_ALIGN_PARAGRAPH.JUSTIFY, size=None, after=3):
+    p = runs(doc.add_paragraph(), text, size); p.alignment = align
+    p.paragraph_format.first_line_indent = Cm(0.5) if indent else None
+    p.paragraph_format.space_after = Pt(after)
     return p
 
 
-def B(items, style="List Bullet"):
-    for t in items:
-        p = runs(doc.add_paragraph(style=style), t); p.paragraph_format.space_after = Pt(2)
+def H(text, lv=1):
+    h = doc.add_heading("", lv); runs(h, text); return h
 
 
-def H(text, lv=1): return doc.add_heading(text, lv)
-
-
-def shade(cell, hexcolor):
-    tcPr = cell._element.get_or_add_tcPr(); s = OxmlElement("w:shd")
-    s.set(qn("w:val"), "clear"); s.set(qn("w:color"), "auto"); s.set(qn("w:fill"), hexcolor); tcPr.append(s)
-
-
-def borders(table, color="C9D3E0"):
-    tblPr = table._element.tblPr; b = OxmlElement("w:tblBorders")
-    for e in ("top", "left", "bottom", "right", "insideH", "insideV"):
-        x = OxmlElement(f"w:{e}"); x.set(qn("w:val"), "single"); x.set(qn("w:sz"), "4"); x.set(qn("w:color"), color); b.append(x)
+def borders_3line(t):
+    tblPr = t._element.tblPr; b = OxmlElement("w:tblBorders")
+    for e, sz in (("top", "12"), ("bottom", "12"), ("left", None), ("right", None), ("insideH", None), ("insideV", None)):
+        x = OxmlElement(f"w:{e}")
+        if sz: x.set(qn("w:val"), "single"); x.set(qn("w:sz"), sz); x.set(qn("w:color"), "000000")
+        else: x.set(qn("w:val"), "nil")
+        b.append(x)
     tblPr.append(b)
 
 
-def T(rows, widths, head=True, size=9, hl_col=None):
-    t = doc.add_table(rows=len(rows), cols=len(rows[0])); t.alignment = WD_TABLE_ALIGNMENT.CENTER; borders(t)
+def cell_bottom(c):
+    tcPr = c._element.get_or_add_tcPr(); b = OxmlElement("w:tcBorders"); x = OxmlElement("w:bottom")
+    x.set(qn("w:val"), "single"); x.set(qn("w:sz"), "6"); x.set(qn("w:color"), "000000"); b.append(x); tcPr.append(b)
+
+
+tno = [0]
+def T(caption, rows, widths, size=8.5, align=None):
+    tno[0] += 1
+    c = doc.add_paragraph(style="Caption"); runs(c, f"**표 {tno[0]}.** {caption}", 9)
+    c.alignment = WD_ALIGN_PARAGRAPH.CENTER; c.paragraph_format.space_before = Pt(6); c.paragraph_format.space_after = Pt(3)
+    c.paragraph_format.keep_with_next = True
+    t = doc.add_table(rows=len(rows), cols=len(rows[0])); t.alignment = WD_TABLE_ALIGNMENT.CENTER; borders_3line(t)
     for i, row in enumerate(rows):
         for j, val in enumerate(row):
-            c = t.cell(i, j); c.width = Cm(widths[j]); c.text = ""
-            p = c.paragraphs[0]; p.paragraph_format.space_after = Pt(0); p.paragraph_format.line_spacing = 1.15; p.paragraph_format.keep_with_next = i < len(rows) - 1
-            runs(p, str(val), size, RGBColor(255, 255, 255) if (head and i == 0) else None)
-            if head and i == 0: shade(c, "1B2A4A")
-            elif hl_col is not None and j == hl_col: shade(c, "EAF2FC")
-    doc.add_paragraph().paragraph_format.space_after = Pt(2)
+            cl = t.cell(i, j); cl.width = Cm(widths[j]); cl.text = ""
+            p = cl.paragraphs[0]; p.paragraph_format.space_after = Pt(1); p.paragraph_format.space_before = Pt(1)
+            p.paragraph_format.line_spacing = 1.15; p.paragraph_format.keep_with_next = i < len(rows) - 1
+            if align and align[j] == "c": p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            runs(p, f"**{val}**" if i == 0 and val else str(val), size)
+            if i == 0: cell_bottom(cl)
+    sp = doc.add_paragraph(); sp.paragraph_format.space_after = Pt(4)
     return t
 
 
-def BOX(lines, fill="EEF4FB", title=None, size=10):
-    """강조 상자(한 칸 표). lines: 문단 리스트"""
-    t = doc.add_table(rows=1, cols=1); t.alignment = WD_TABLE_ALIGNMENT.CENTER; borders(t, "B8CCE4")
-    c = t.cell(0, 0); c.width = Cm(W); shade(c, fill); c.text = ""
-    first = True
-    if title:
-        p = c.paragraphs[0]; runs(p, f"**{title}**", size + 0.5, NAVY); p.paragraph_format.space_after = Pt(3); first = False
-    for ln in lines:
-        p = c.paragraphs[0] if first else c.add_paragraph(); first = False
-        runs(p, ln, size); p.paragraph_format.space_after = Pt(2); p.paragraph_format.line_spacing = 1.3
-    doc.add_paragraph().paragraph_format.space_after = Pt(2)
+fno = [0]
+def F(path, caption, width=13.5):
+    fno[0] += 1
+    doc.add_picture(path, width=Cm(width)); pic = doc.paragraphs[-1]
+    pic.alignment = WD_ALIGN_PARAGRAPH.CENTER; pic.paragraph_format.keep_with_next = True; pic.paragraph_format.space_before = Pt(6)
+    c = doc.add_paragraph(style="Caption"); runs(c, f"**그림 {fno[0]}.** {caption}", 9)
+    c.alignment = WD_ALIGN_PARAGRAPH.CENTER; c.paragraph_format.space_after = Pt(8)
+    return fno[0]
 
 
-figno = [0]
-def F(path, caption, width=W, read=None):
-    figno[0] += 1
-    doc.add_picture(path, width=Cm(width)); doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
-    doc.paragraphs[-1].paragraph_format.keep_with_next = True
-    c = doc.add_paragraph(f"그림 {figno[0]}. {caption}", style="Caption"); c.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    if read:
-        c.paragraph_format.space_after = Pt(1)
-        r = doc.add_paragraph(style="Caption"); runs(r, "**읽는 법** " + read, 9, GRAY); r.alignment = WD_ALIGN_PARAGRAPH.CENTER
-
-
-def note(text):
-    p = P(text, 9, GRAY); p.paragraph_format.left_indent = Cm(0.4)
+eno = [0]
+def EQ(expr):
+    eno[0] += 1
+    p = doc.add_paragraph(); p.paragraph_format.tab_stops.add_tab_stop(Cm(W / 2), WD_TAB_ALIGNMENT.CENTER)
+    p.paragraph_format.tab_stops.add_tab_stop(Cm(W), WD_TAB_ALIGNMENT.RIGHT)
+    p.paragraph_format.space_before = Pt(3); p.paragraph_format.space_after = Pt(3)
+    runs(p, "\t" + expr + f"\t({eno[0]})")
+    return eno[0]
 
 
 def pagebreak(): doc.add_paragraph().add_run().add_break(WD_BREAK.PAGE)
 
 
-def ISSUE(title, easy, parts, fig=None):
-    """트러블슈팅 한 건: 제목 → 한 줄 요약 상자 → (그림) → 현상/원인/수정/결과"""
-    H(title, 3)
-    BOX([easy], "FFF6EE", size=10)
-    for k, v in parts:
-        p = doc.add_paragraph(); p.paragraph_format.left_indent = Cm(0.3); p.paragraph_format.space_after = Pt(3)
-        runs(p, f"**{k}**  ", 10.5, BLUE if k in ("수정", "결과") else NAVY); runs(p, v)
-    if fig: F(*fig[:2], **fig[2] if len(fig) > 2 else {})
-
-
-# ---------------------------------------------------------------- 수치 준비
+# ---------------------------------------------------------------- 수치
 I01, I02, I03, I04 = R["I01_door"], R["I02_contact"], R["I03_tal"], R["I04_collapse"]
 I05, I06, I07, I08, I09, I10 = R["I05_tc_detach"], R["I06_heater_open"], R["I07_loadcell_break"], R["I08_recovery"], R["I09_thermal"], R["I10_cte"]
 S = R["S_stack"]; mc = S["align_mc"]
 pct = lambda k: I02[k]["no_die_bond"] / I02[k]["runs"] * 100
-nd_n2, nd_h2 = pct("emi_normal/v2"), pct("emi_high/v2"); nd_n3, nd_h3 = pct("emi_normal/v3"), pct("emi_high/v3")
+nd_n2, nd_h2, nd_n3, nd_h3 = pct("emi_normal/v2"), pct("emi_high/v2"), pct("emi_normal/v3"), pct("emi_high/v3")
 th15 = I09["v2"]["300C_15Kps"], I09["v3"]["300C_15Kps"]; th60 = I09["v2"]["300C_60Kps"], I09["v3"]["300C_60Kps"]
 j4 = {k: S[k]["joints"] for k in ("v2_seq", "v3_seq", "v3_gang")}
 mv2, mv3 = mc["relative(v2)"], mc["global+comp(v3)"]
+sw = S["sweep_bottom"]
 
-# ================================================================= 표지
-for _ in range(5): doc.add_paragraph()
-P("첨단패키징 · 기말고사 대체 보고서", 12, GRAY, WD_ALIGN_PARAGRAPH.CENTER)
-t = doc.add_paragraph("TCB Digital Twin v3", style="Title"); t.alignment = WD_ALIGN_PARAGRAPH.CENTER
-P("단일 다이 TCB 장비에서 HBM 적층 본더로", 15, NAVY, WD_ALIGN_PARAGRAPH.CENTER)
-P("— 내 중간 프로토타입(v2)을 적층 공정으로 몰아붙여 결함을 찾고, 고치고, 숫자로 증명한 기록 —", 10.5, GRAY, WD_ALIGN_PARAGRAPH.CENTER)
-for _ in range(9): doc.add_paragraph()
-P("정명진 (20251325)", 12, None, WD_ALIGN_PARAGRAPH.CENTER, 2)
-P("2026. 12. 9.", 10.5, GRAY, WD_ALIGN_PARAGRAPH.CENTER, 2)
-P(f"제출물: 기술 보고서(본 문서) · 웹 디지털 트윈 · 발표 자료 · 음성 해설 시뮬레이션 영상\nGitHub {URL}  ·  웹에서 바로 실행 {WEB}", 9, GRAY, WD_ALIGN_PARAGRAPH.CENTER)
-pagebreak()
+# ================================================================= 제목·초록
+p = doc.add_paragraph(); p.alignment = WD_ALIGN_PARAGRAPH.CENTER; p.paragraph_format.space_before = Pt(6)
+runs(p, "단일 다이 TCB 장비의 HBM 적층 확장에 대한\n디지털 트윈 기반 결함 분석과 제어·공정 개선", 16); p.runs[0].bold = True
+p.paragraph_format.line_spacing = 1.3; p.paragraph_format.space_after = Pt(6)
+p = doc.add_paragraph(); p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+runs(p, "Digital-Twin-Based Fault Analysis and Control/Process Improvement for Extending a Single-Die TCB Bonder to HBM Stacking", 10.5)
+p.runs[0].italic = True; p.paragraph_format.space_after = Pt(10)
+p = doc.add_paragraph(); p.alignment = WD_ALIGN_PARAGRAPH.CENTER; runs(p, "정명진 (20251325)", 10.5)
+p = doc.add_paragraph(); p.alignment = WD_ALIGN_PARAGRAPH.CENTER; runs(p, "UNIST · 첨단패키징 기말고사 대체 보고서 · 2026년 12월 9일", 9)
+p.paragraph_format.space_after = Pt(14)
 
-# ================================================================= 읽는 법 + 3분 요약
-H("이 보고서를 읽는 법")
-P("이 보고서는 **반도체 패키징을 처음 접하는 사람도** 끝까지 따라올 수 있도록 썼다. 전문 용어는 처음 나올 때 풀어 쓰고, 1장에 배경 지식을, 맨 뒤 부록에 용어 사전을 두었다.")
-T([["시간이 없다면", "읽을 곳"],
-   ["3분", "바로 아래 **3분 요약** → 8장 결론"],
-   ["15분", "3분 요약 → 1장 배경 지식(그림 위주) → 5장 트러블슈팅 첫 표 → 8장"],
-   ["전체", "1장(배경) → 2장(문제) → 3~4장(설계·구조) → 5장(결함과 수정, 핵심) → 6~8장"]], [3.0, 13.6])
-P("본문의 숫자 뒤에 붙은 꼬리표는 그 숫자가 어디서 왔는지를 뜻한다.")
-T([["꼬리표", "뜻", "예"],
-   ["[모의]", "이번에 만든 디지털 트윈(가상 장비) 시뮬레이션 결과. 실제 장비를 잰 값이 아니다", "붕괴율 61 %"],
-   ["[계산]", "중간 과제에서 해석·계산한 값", "헤드 옆 밀림 1.36 μm @ 50 N"],
-   ["[가정]", "강의·문헌을 근거로 정한 모델 값. 실측 아님", "IMC 성장 속도"],
-   ["[목표]", "설계 목표값", "정렬 ±1 μm"]], [2.0, 10.6, 4.0])
+def abstract(head, text, kw_head, kw):
+    p = doc.add_paragraph(); p.alignment = WD_ALIGN_PARAGRAPH.CENTER; runs(p, f"**{head}**", 10); p.paragraph_format.space_after = Pt(3)
+    p = runs(doc.add_paragraph(), text, 9.5); p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+    p.paragraph_format.left_indent = p.paragraph_format.right_indent = Cm(0.8); p.paragraph_format.line_spacing = 1.3
+    p = runs(doc.add_paragraph(), f"**{kw_head}** {kw}", 9.5); p.paragraph_format.left_indent = p.paragraph_format.right_indent = Cm(0.8)
+    p.paragraph_format.space_before = Pt(3); p.paragraph_format.space_after = Pt(10)
 
-H("3분 요약", 2)
-BOX(["**무엇을 했나** 중간 과제에서 설계한 반도체 칩 접합 장비(TCB 장비, 'v2')를 컴퓨터 속 가상 장비(디지털 트윈)로 옮겼다. "
-     "그리고 이 장비로 요즘 AI 반도체에 쓰이는 **HBM(칩을 8~12장 쌓은 메모리)**을 만든다고 가정하고, 일부러 고장을 내고 잡음을 넣고 수천 번 반복 실행해 **무엇이 깨지는지** 찾았다.",
-     "**무엇을 찾았나** 결함 13건. 안전 문제 5건(센서가 고장 나면 히터가 421 °C까지 폭주하는 등), 공정 제어 문제 5건(솔더를 너무 눌러 옆 범프와 붙어 버리는 등), 칩을 쌓을 때 생기는 문제 3건(아래층이 위층을 붙일 때마다 다시 녹는 등).",
-     "**어떻게 고쳤나** 제어 프로그램을 고친 'v3'를 만들고, **같은 조건(같은 난수)으로 다시 돌려 전후를 비교**했다. 제어만으로 안 풀린 문제(아래층 재용융)는 **공정 순서 자체를 바꿔서** 풀었다.",
-     "**배운 것** ① 장비를 아무리 잘 제어해도, 공정 구조가 만드는 문제는 공정 전략을 바꿔야 풀린다. ② 중간 과제에서 계산한 숫자(헤드 밀림 1.36 μm)가 기말에서 결함의 원인으로 돌아왔다. 설계 계산은 다음 설계의 입력이다."],
-    "EEF4FB", "한 문단씩", 10)
-T([["확인한 것", "v2 (중간)", "v3 (기말)", "쉽게 말하면"],
-   ["솔더 붕괴율 (기본 조건)", f"{I04['v2'][0]:.0f} % (브리지)", f"**{I04['v3'][0]:.0f} %**", "너무 눌려 옆과 붙던 범프가 적당히만 눌린다"],
-   ["잡음 때문에 다이 없이 접합한 비율 (200회)", f"{nd_h2:.1f} %", f"**{nd_h3:.1f} %**", "빈손으로 작업을 '완료'하던 일이 사라졌다"],
-   ["열전대가 빠졌을 때 히터 최고 온도", f"{I05['v2']['true_heater_max_C']:.0f} °C, 경보 없음", f"**{I05['v3']['true_heater_max_C']:.0f} °C, {I05['v3']['detect_after_s']} s에 차단**", "온도계가 빠져도 폭주하지 않는다"],
-   ["로드셀이 끊겼을 때 실제 누른 힘", f"{I07['v2']['true_force_max_N']:.0f} N", f"**{I07['v3']['true_force_max_N']:.1f} N**", "힘 센서가 죽어도 칩을 깨뜨리지 않는다"],
-   ["4단 적층 정렬 오차 (50회)", f"{mv2['mean_worst_um']} μm, {mv2['exceed_1um']}/50 불합격", f"**{mv3['mean_worst_um']} μm, {mv3['exceed_1um']}/50 불합격**", "층마다 쌓이던 어긋남이 쌓이지 않는다"],
-   ["4단 적층 최종 판정", "4층 모두 브리지", "**4층 모두 붕괴 30 %, 양호**", "공정 순서를 바꿔 모든 층이 한 번만 녹는다"]],
-  [4.6, 3.3, 3.6, 5.1], size=8.5, hl_col=2)
-note("모든 수치는 디지털 트윈 모의 결과 [모의]다. 재현: node verify/issues.js → verify/results.json")
+abstract("요 약",
+         "중간 과제에서 설계한 단일 다이 열압착 본딩(TCB) 장비와 그 제어기(v2)를 1 ms 고정 스텝의 결정론적 디지털 트윈으로 이식하고, HBM 적층 공정 조건에서 고장 주입과 몬테카를로 실행으로 결함을 탐색하였다. "
+         "플랜트 모델은 고정한 채 제어기만 교체하는 비교 구조와, 개선 항목을 7개 플래그로 분리하는 제거 실험(ablation)을 통해 각 수정의 효과를 독립적으로 측정하였다. "
+         f"탐색 결과 안전 5건, 센싱·공정 제어 5건, 적층 3건의 결함을 확인하였다. 개선 제어기(v3)는 열전대 이탈 시 히터 최고 온도를 {I05['v2']['true_heater_max_C']:.0f} °C에서 {I05['v3']['true_heater_max_C']:.0f} °C로, "
+         f"로드셀 단선 시 실제 하중을 {I07['v2']['true_force_max_N']:.0f} N에서 {I07['v3']['true_force_max_N']:.1f} N으로 제한하였고, 임펄스 잡음 하의 빈 툴 본딩을 {nd_h2:.1f} %에서 0 %로, 기본 레시피의 솔더 붕괴율을 {I04['v2'][0]:.0f} %에서 {I04['v3'][0]:.0f} %로 낮추었다. "
+         f"그러나 순차 TCB 적층에서 최하층 접합부의 반복 재용융({j4['v3_seq'][0]['remelt']}회, 붕괴 {j4['v3_seq'][0]['collapse']} %)은 제어로 해소되지 않았으며, 가접 후 일괄 리플로우로 공정 순서를 바꾸었을 때 모든 층이 1회 용융, 붕괴 {j4['v3_gang'][0]['collapse']} %로 균일해졌다. "
+         f"또한 중간 과제의 구조 해석값인 본딩 시프트 1.36 μm @ 50 N이 적층 정렬 오차의 누적 원인임을 확인하고, 기판 기준 정렬과 시프트 선보상으로 4단 최악층 오차를 {mv2['mean_worst_um']} μm에서 {mv3['mean_worst_um']} μm로 줄였다. "
+         "모든 수치는 모델 내 상대 비교이며 실측 검증은 수행하지 않았다.",
+         "주제어:", "열압착 본딩, HBM, 디지털 트윈, 고장 주입, 기준 거버너, 재용융, 일괄 리플로우")
+abstract("Abstract",
+         "The single-die thermo-compression bonding (TCB) machine and controller (v2) designed in the mid-term project were ported into a deterministic digital twin with a 1 ms fixed step "
+         "and stressed under HBM stacking conditions using fault injection and Monte Carlo runs. Keeping the plant model fixed and swapping only the controller, with seven flags isolating each change, "
+         f"allowed the effect of every fix to be measured separately. Thirteen defects were found (five safety, five sensing/process control, three stacking). The revised controller (v3) limited the heater to {I05['v3']['true_heater_max_C']:.0f} °C "
+         f"after thermocouple detachment (v2: {I05['v2']['true_heater_max_C']:.0f} °C), capped the true force at {I07['v3']['true_force_max_N']:.1f} N after a load-cell break (v2: {I07['v2']['true_force_max_N']:.0f} N), eliminated no-die bonding under impulse noise, "
+         f"and reduced cap collapse from {I04['v2'][0]:.0f} % to {I04['v3'][0]:.0f} %. Repeated remelting of the bottom joint in sequential stacking could not be fixed by control; switching to tack bonding followed by a single gang reflow "
+         f"gave uniform {j4['v3_gang'][0]['collapse']} % collapse with one melt per joint. The mid-term bonding-shift estimate (1.36 μm at 50 N) was identified as the source of cumulative misalignment; "
+         f"substrate-referenced alignment with shift pre-compensation reduced the worst-layer error from {mv2['mean_worst_um']} to {mv3['mean_worst_um']} μm. All results are relative comparisons within the model.",
+         "Keywords:", "thermo-compression bonding, HBM, digital twin, fault injection, reference governor, remelting, gang reflow")
 
-# ================================================================= 1. 배경 지식
-H("1. 배경 지식 — 처음 읽는 분을 위해")
-P("이 장은 이후 내용을 이해하는 데 필요한 최소한의 배경을 그림으로 설명한다. 이미 아는 독자는 2장으로 건너뛰어도 된다.")
-H("1.1 반도체 패키징과 TCB", 2)
-P("반도체 칩(**다이**)은 그 자체로는 쓸 수 없다. 기판에 전기적으로 연결해야 한다. 칩 아래쪽에는 수천 개의 작은 돌기(**범프**)가 있다. 범프는 구리 기둥 끝에 납땜 재료(**솔더**)를 얹은 구조다. "
-  "이 솔더를 녹여 기판의 패드에 붙이는 것이 접합이다.")
-P("**TCB(Thermo-Compression Bonding, 열압착 본딩)**는 칩을 하나씩 집어 기판 위에 놓고, **위에서 누르면서(압착) 가열해(열)** 솔더를 녹여 붙이는 방식이다. "
-  "칩 전체를 오븐에 넣는 방식보다 힘과 온도를 정밀하게 다룰 수 있다. 그래서 범프 간격이 좁은 최신 칩과 HBM 적층에 쓰인다.")
-F(FIG("concept_tcb.png"), "TCB 장비의 핵심 부분 단면. 크기는 이해를 위해 과장했다",
-  read="위에서 본딩 헤드가 힘을 주고, 히터가 열을 준다. 그 사이 툴이 다이를 잡고 있고, 다이 아래 범프의 솔더가 녹아 기판 패드에 붙는다.")
-H("1.2 TCB 공정 순서", 2)
-P("장비는 아래 여섯 단계를 순서대로 반복한다. 장비 프로그램은 이 단계를 **상태기계**(지금 어느 단계인지 기억하고 조건이 맞으면 다음 단계로 넘어가는 구조)로 관리한다. 각 단계의 영어 이름은 프로그램과 화면에 쓰이는 이름이다.")
-F(FIG("concept_steps.png"), "TCB 공정 여섯 단계",
-  read="왼쪽에서 오른쪽으로 진행한다. ④에서만 히터가 뜨겁고(빨강) 솔더가 녹는다. ⑤에서 식혀 굳힌 뒤 ⑥에서 툴만 올라간다.")
-H("1.3 접합이 잘 됐는지 판단하는 기준", 2)
-P("접합 품질은 '솔더가 얼마나 눌렸는가'로 판단한다. 접합 전 솔더 높이를 h0(15 μm)라 할 때, 얼마나 낮아졌는지를 **붕괴율**로 나타낸다. "
-  "적당히 눌려 패드에 젖어 붙으면 양호, 너무 눌리면 옆으로 퍼져 이웃 범프와 이어지는 **브리지(단락)**, 덜 녹으면 붙지 않는 **미접합**이 된다.")
-F(FIG("concept_joint.png"), "솔더 접합의 네 가지 상태와 붕괴율 정의",
-  read="가운데 두 그림이 핵심이다. 양호(초록)는 솔더가 적당히 퍼진 상태, 브리지(빨강)는 너무 눌려 두 범프가 이어진 상태다.")
-P("그 밖에 이 보고서에서 쓰는 판정 지표는 다음과 같다.")
-T([["지표", "뜻", "왜 중요한가"],
-   ["TAL (Time Above Liquidus)", "솔더가 녹는점(221 °C) 위에 머문 시간", "너무 짧으면 덜 젖고, 너무 길면 IMC가 두꺼워진다"],
-   ["IMC (금속간 화합물)", "솔더와 구리가 반응해 생기는 단단한 층", "적당하면 접합을 잡아 주지만 두꺼우면 잘 깨진다(기준 3 μm)"],
-   ["정렬 오차", "칩이 원래 자리에서 옆으로 어긋난 거리", "범프가 패드를 벗어나면 연결이 안 된다(허용 ±1 μm [목표])"],
-   ["CTE 불일치", "온도가 오를 때 기판과 칩이 늘어나는 비율이 달라 생기는 어긋남", "칩 가장자리 범프부터 패드에서 벗어난다"]],
-  [3.8, 6.2, 6.6])
-H("1.4 HBM과 적층", 2)
-P("**HBM(High Bandwidth Memory)**은 AI 가속기에 쓰이는 메모리로, 메모리 칩(DRAM)을 **8~12장 수직으로 쌓아** 짧은 거리로 많은 데이터를 주고받는다(칩렛 기술 강의 p13~14, p23). "
-  "칩을 한 장씩 쌓을 때마다 접합을 한 번 한다. 즉 **같은 접합을 층 수만큼 반복**한다. 단일 칩 장비에서는 없던 문제가 여기서 생긴다. "
-  "위층을 붙이려고 가열하면 그 열이 아래로 내려가 **이미 붙인 아래층 솔더가 다시 녹는다**.")
-F(FIG("concept_hbm.png"), "HBM 구조(왼쪽)와 두 가지 적층 전략에서 층별로 몇 번 녹는지(가운데·오른쪽)",
-  read="가운데 표에서 아래로 갈수록(1층) 주황 칸이 많다. 1층은 위층을 붙일 때마다 다시 녹아 4번 녹고 붕괴 88 %(브리지)가 된다. 오른쪽 전략은 모든 층이 '일괄' 단계에서 한 번만 녹는다.")
-H("1.5 디지털 트윈과 v2·v3", 2)
-P("**디지털 트윈**은 실제 장비를 컴퓨터 속에 그대로 옮긴 가상 장비다. 실제 장비로는 위험하거나 비싸서 못 해 보는 실험(히터 센서를 일부러 떼어 내기, 같은 공정 수천 번 반복하기)을 안전하게 할 수 있다.")
-B(["**v2**: 중간 과제에서 만든 장비 제어 프로그램. 이번에는 고치지 않고 그대로 옮겨 '기준'으로 썼다.",
-   "**v3**: 이번 기말 과제에서 고친 제어 프로그램. 장비 모델(플랜트)은 v2와 같고, 제어 프로그램만 다르다.",
-   "**같은 시드**: 시뮬레이션의 잡음은 난수로 만든다. 난수의 출발값(시드)을 고정하면 v2와 v3가 **똑같은 잡음과 고장**을 겪는다. 그래서 결과 차이는 제어 프로그램 차이에서만 나온다."])
-H("1.6 제어·안전 용어 풀이", 2)
-P("5장에 자주 나오는 용어를 미리 풀어 둔다. 전체 용어 사전은 부록 C에 있다.")
-T([["용어", "쉬운 설명"],
-   ["피드백 제어(PID·PI)", "목표와 측정값의 차이를 보고 출력을 조절하는 방법. 에어컨이 실내 온도를 보고 세기를 바꾸는 것과 같다"],
-   ["피드포워드", "차이가 생기기 전에, 모델로 필요한 출력을 미리 계산해 넣는 방법"],
-   ["적분 포화(와인드업)와 안티와인드업", "출력이 한계에 걸려 있는 동안 '못 따라간 차이'가 계속 쌓여 나중에 크게 넘치는 현상. 이를 막는 장치가 안티와인드업이다"],
-   ["관측기", "직접 잴 수 없는 값(칩과 기판 사이 계면 온도)을 잴 수 있는 값과 모델로 추정하는 계산"],
-   ["기준 거버너", "장비가 낼 수 있는 속도 이상으로 목표를 바꾸지 않도록 목표값의 변화 속도를 제한하는 장치"],
-   ["인터록", "위험한 조건(도어 열림, 과하중)에서 장비를 강제로 멈추는 안전장치"],
-   ["타당성 검사", "센서 값이 물리적으로 말이 되는지, 모델 예측과 비교해 확인하는 것"],
-   ["워치독", "일정 시간 안에 기대한 변화가 없으면 이상으로 보고 멈추는 감시 장치"],
-   ["피드홀드", "공정을 잃지 않고 그 자리에서 일시정지했다가, 작업자가 명령하면 이어서 진행하는 기능"]],
-  [4.6, 12.0])
+# ================================================================= 1. 서론
+H("1. 서론")
+P("HBM은 DRAM 다이를 8~12단 수직 적층하여 대역폭을 확보하는 메모리로, 적층 과정에서 동일한 접합이 층 수만큼 반복된다[1]. 열압착 본딩(TCB)은 다이를 한 장씩 가압·가열하여 접합하므로 미세 피치 범프에 적합하나, "
+  "적층에서는 위층 접합 시의 열과 하중이 이미 접합된 아래층에 전달된다는 점에서 단일 다이 공정과 근본적으로 다르다. 따라서 단일 다이 조건에서 검증된 장비가 적층 조건에서도 안전하고 일관된 품질을 내는지는 별도로 확인해야 한다.")
+P("본 연구의 출발점은 중간 과제에서 설계한 TCB 장비(이하 v2)이다. v2는 플렉셔 기반 하중 경로(강성 24.87 N/mm), AlN 펄스 히터, 2-노드 열 모델, 광학 정렬 프로브와 PID 온도·PI 하중 제어기를 갖추었으나, "
+  "정상 시나리오에서만 검증되었고, 단일 다이만을 다루었으며, 일부 판단에 실제 장비에서는 측정할 수 없는 계면 온도를 사용하였다. 이 세 가지 한계는 장비를 적층 공정으로 확장할 때 그대로 위험 요인이 된다.")
+P("본 연구는 v2를 디지털 트윈[2]으로 이식하여 “v2로 HBM을 적층하면 무엇이 실패하며, 그 원인이 제어·안전 설계에 있는가 공정 전략에 있는가”를 묻는다. 기여는 세 가지이다. "
+  "첫째, 플랜트를 고정하고 제어기만 교체하며 개선 항목을 플래그로 분리하는 비교 구조를 구성하여, 개선 효과를 항목별로 귀속시켰다. "
+  "둘째, 센서·액추에이터 고장과 잡음을 운전 중 주입하는 시험 체계로 13건의 결함을 정량화하고 수정 전후를 동일 난수 시드에서 비교하였다. "
+  "셋째, 적층 고유 결함 중 제어로 해소되지 않는 문제를 식별하고 공정 순서 변경으로 해결함으로써, 제어 개선과 공정 개선의 경계를 실험적으로 제시하였다.")
+P("2장은 관련 배경을, 3장과 4장은 플랜트 모델과 제어기를, 5장은 검증 방법을 다룬다. 6장에서 결과를 제시하고 7장에서 고찰하며, 8장과 9장에서 한계와 결론을 정리한다.")
 
-# ================================================================= 2. 문제 정의
-H("2. 문제 정의 — 왜 '적층'인가")
-H("2.1 출발점: 중간 과제의 장비(v2)", 2)
-P("중간 과제에서는 플렉셔(휘는 판 스프링) 기반 하중 경로(강성 24.87 N/mm [계산]), 빠르게 가열하는 AlN 펄스 히터, 히터와 계면 두 지점의 열 모델, 광학 정렬 프로브를 갖춘 TCB 장비를 설계했다. "
-  "PID 온도 제어, PI 하중 제어, 상태기계 시뮬레이터(v2)까지 만들었다. 그러나 중간 발표 때 스스로 밝힌 한계가 세 가지 있었다.")
-B(["**정상 시나리오만 검증했다.** 센서 고장, 잡음, 작업자 실수에서 장비가 어떻게 행동하는지 본 적이 없다.",
-   "**다이 한 장만 다뤘다.** 같은 공정을 반복하는 적층에서 무슨 일이 생기는지 모른다.",
-   "**일부 판단이 '참값'에 기댔다.** 실제 장비는 계면 온도를 잴 수 없는데, 프로그램이 그 값을 보고 판단했다."])
-H("2.2 산업이 요구하는 방향", 2)
-P("칩렛 기술 강의(12/03)는 HBM이 DRAM 다이를 수직으로 쌓아 대역폭을 얻는다고 설명한다. 과제 안내(p11)도 고도화 방향으로 **HBM TC 본딩**과 하이브리드 본딩, 디지털 트윈을 직접 언급한다. "
-  "그래서 다음 단계를 '한 장을 잘 붙이는 장비'에서 '**여러 장을 반복해서 쌓아도 망가지지 않는 장비**'로 정했다.")
-H("2.3 이번 과제의 질문과 접근 방법", 2)
-BOX(["**\"내 v2 장비로 HBM을 쌓으면 무엇이 깨지는가? 그 원인은 장비(제어·안전)에 있는가, 공정 전략에 있는가?\"**"], "EEF4FB", "이번 과제의 질문", 10.5)
-F(FIG("concept_method.png"), "접근 방법",
-  read="왼쪽에서 오른쪽으로 진행한다. 재검증에서 해결되지 않으면 다시 고치고(점선), 제어로는 안 되는 문제는 공정 전략을 바꾼다.")
-T([["과제의 3대 요구", "이 과제에서 대응하는 부분"],
-   ["① 장비 고도화 (제어 안정성 · UI/UX · 에러 핸들링)", "v3 제어기와 안전 기능(4장, 5장), 웹 디지털 트윈 화면(6장)"],
-   ["② 기술 보고서 (설계 철학 · 아키텍처 · 트러블슈팅)", "본 문서. 특히 5장 트러블슈팅 18건"],
-   ["③ 최종 시연 + 음성 설명 시뮬레이션 영상", "웹 트윈(설치 없이 실행) + 약 3분 20초 음성 해설 영상"]], [6.6, 10.0])
+# ================================================================= 2. 배경
+H("2. 관련 배경")
+H("2.1 적층 접합 공정", 2)
+P("HBM 적층의 대표적 흐름은 층마다 비전도성 필름(NCF)과 함께 TCB로 완전 접합하는 순차 방식과, 각 층을 임시로 고정한 뒤 일괄 리플로우하고 몰딩 언더필로 채우는 방식(MR-MUF 계열)으로 나뉜다[1]. "
+  "전자는 층별 공정 제어가 용이하나 아래층이 반복 가열되고, 후자는 접합부가 1회만 용융되는 대신 자기정렬과 휨 관리에 의존한다. 본 연구는 언더필·NCF의 재료 거동은 모델에 포함하지 않고, 용융 횟수와 하중 이력이라는 공정 구조적 차이만을 비교한다.")
+H("2.2 제약 하 온도 제어와 상태 추정", 2)
+P("구동기 포화가 있는 PID 제어에서 적분 포화(windup)는 오버슈트의 주요 원인이며 안티와인드업으로 완화된다[3]. 그러나 설정치 자체가 구동기가 추종할 수 있는 속도를 넘으면 안티와인드업만으로는 추종 오차를 막을 수 없고, "
+  "설정치를 제약 만족 범위 안에서 수정하는 기준 거버너(reference governor)가 필요하다[4], [5]. 직접 측정이 불가능한 다이-기판 계면 온도는 측정 가능한 히터 온도와 모델로 추정할 수 있으며[6], 본 연구의 유지 시간 제어와 용융 감지는 이 추정치에 기반한다.")
+H("2.3 장비 안전 기능", 2)
+P("기계 안전 규격은 보호 장치가 해제된 후 자동 재기동을 금지하고, 안전 기능의 진단 범위를 고려하여 설계할 것을 요구한다[7], [8]. 특히 안전 기능이 감시 대상과 동일한 센서에 의존하면 그 센서의 고장이 공통 원인 고장(common-cause failure)이 되어 안전 기능도 함께 상실된다. "
+  "6.1절의 로드셀 단선과 열전대 이탈 결과는 이 원칙의 직접적인 사례이다.")
 
-# ================================================================= 3. 설계 철학
-H("3. 설계 철학 — 개선을 '증명할 수 있게'")
-P("'좋아졌다'고 말하려면 그것을 보여 줄 수 있어야 한다. 그래서 아래 네 가지 원칙을 세웠다.")
-H("3.1 같은 플랜트, 다른 두뇌", 2)
-P("**플랜트**는 제어 대상, 즉 장비 자체(히터의 열, 하중, 솔더, 센서)의 모델이다. 플랜트는 v2와 v3가 **완전히 같고**, 바뀌는 것은 제어기(두뇌)뿐이다. "
-  "그래야 좋아진 이유가 '모델을 유리하게 바꿔서'가 아니라 '설계를 바꿔서'임을 보일 수 있다.")
-P("v3의 개선은 7개 스위치(플래그)로 나눴다. 모두 끄면 v2, 모두 켜면 v3다. **하나씩 켜 보면 각 수정의 효과만 따로** 잴 수 있다. 예를 들어 I-02(빈 툴 본딩)는 접촉 필터 스위치 하나만 켜도 0 %가 되어 원인을 하나로 짚을 수 있었다.")
-T([["스위치", "켜면 바뀌는 것", "관련 결함"],
-   ["thermalFF", "온도 제어에 피드포워드·안티와인드업·기준 거버너 추가", "I-09"],
-   ["contactFilt", "접촉 판정을 여러 샘플로, 진공 확인 추가", "I-02"],
-   ["bondHeight", "솔더가 녹으면 힘을 줄이고 목표 높이에서 멈춤", "I-04"],
-   ["talHold", "유지 시간을 히터가 아니라 계면 추정 온도 기준으로 잼", "I-03"],
-   ["safety", "타당성 검사·워치독·탐색 깊이 제한·피드홀드·복구", "I-01, I-05~08"],
-   ["pitchComp", "기판 패드 간격을 열팽창만큼 미리 보정", "I-10"],
-   ["globalAlign", "모든 층을 기판 기준으로 정렬하고 밀림을 미리 보정", "S-02"]], [2.8, 10.4, 3.4])
-H("3.2 제어기는 센서값만 본다", 2)
-P("실제 장비는 칩과 기판 사이(계면)의 온도를 직접 잴 수 없다. v3 제어기는 실제로 달 수 있는 센서(히터 열전대, 로드셀, Z축 엔코더, 툴 높이 센서, 진공 압력)만 쓴다. "
-  "계면 온도는 관측기로 **추정**한다. 시뮬레이터가 알고 있는 참값은 '불량인가'를 판정할 때만 쓴다.")
-H("3.3 실패를 먼저 설계한다", 2)
-P("정상 동작은 v2도 했다. 그래서 이번에는 **고장을 일부러 넣는 기능**을 장비의 일부로 만들었다. 도어 열림, 냉각수 상실, 열전대 이탈·단선, 히터 단선, 로드셀 단선, 임펄스 잡음, 비상정지를 운전 중 언제든 넣을 수 있다. "
-  "각 고장에서 v2와 v3가 어떻게 반응하는지가 곧 시험 항목이다.")
-H("3.4 숫자에는 출처를 붙인다", 2)
-P("모든 수치에 [모의]·[계산]·[가정]·[목표] 꼬리표를 붙였다(앞의 '이 보고서를 읽는 법' 참고). 시뮬레이션은 1 ms 고정 간격으로 계산하고 난수 시드를 고정했다. "
-  f"같은 입력이면 항상 같은 결과가 나온다(결정성 검사 {'통과' if R['determinism']['identical'] else '실패'}).")
+# ================================================================= 3. 시스템 모델
+H("3. 시스템 모델")
+H("3.1 구조", 2)
+P("디지털 트윈은 플랜트, 센서, 제어기, 판정, 고장 주입의 다섯 요소로 구성된다(그림 1). 제어기는 실제 장비에서 측정 가능한 신호(히터 열전대, 로드셀, Z 엔코더, 툴 높이 센서, 진공 압력)만을 입력으로 받고, "
+  "플랜트가 가진 참값(계면 온도, 실제 하중, 솔더 높이)은 품질 판정에만 사용한다. 시뮬레이션은 1 ms 고정 스텝으로 진행하며 모든 잡음은 시드가 고정된 의사난수로 생성한다. "
+  f"동일 입력에 대한 재실행 결과는 {R['determinism']['rows']:,}개 로그 행 전체가 일치하였다.")
+F(FIG("arch.png"), "디지털 트윈 구성. 플랜트는 v2와 v3에서 동일하며 제어기만 교체된다.", 14.5)
+P("공정 엔진(engine.js)은 웹 사용자 인터페이스와 검증 스크립트(verify/issues.js)가 공유한다. 따라서 화면에서 재현한 시나리오와 본 보고서의 수치는 동일한 코드 경로에서 산출된다. "
+  "3D 화면은 중간 과제 CAD 97개 부품을 삼각형 메시로 변환하여 공정 상태에 따라 구동하며, 화면 구성은 부록 B에 수록하였다.")
+H("3.2 플랜트", 2)
+P("열 모델은 히터 노드와 계면 노드로 이루어진 2-노드 집중 정수 모델이다. 히터 최대 출력 200 W, 히터 열용량 6.1 J/K는 중간 과제 계산값이며, 히터 열전대는 0.3 s의 1차 지연을 가진다. "
+  "출력 포화 시 달성 가능한 최대 승온 속도는 식 (1)로 주어지며, 본 파라미터에서 약 25 K/s이다.")
+EQ("(dT_{h}/dt)_{max} = (P_{max} − P_{loss}(T_{h})) / C_{h}")
+P("하중 경로는 플렉셔 강성으로 Z 변위와 접촉 하중을 연결하고, 로드셀 신호에는 가우시안 잡음과 확률적 임펄스 잡음(0.15~0.45 N)을 더한다. 솔더 캡(초기 높이 h_{0} = 15 μm, SnAg, 액상선 221 °C)은 계면 온도가 액상선을 넘으면 하중에 따라 붕괴하며, "
+  "붕괴율 c를 식 (2)로 정의한다.")
+EQ("c = (h_{0} − h) / h_{0} × 100 %")
+P("IMC 두께는 용융 시간에 대한 포물선 성장 법칙을, CTE 불일치는 유기 기판 16 ppm/K와 실리콘 2.6 ppm/K의 차이를 사용하였다. IMC 성장 계수와 자기정렬 시상수는 문헌 범위에서 정한 가정값이다.")
+H("3.3 N단 적층 모델", 2)
+P("N단 적층에서는 접합된 층들을 다이 두께 0.1 mm의 열 사슬로 연결하고, 각 접합부가 온도, 솔더 높이, 용융 횟수, 누적 TAL, IMC 두께, 기판 기준 위치를 독립적으로 유지한다. "
+  "위층 가열 시 전달된 열로 아래 접합부가 액상선을 넘으면 용융 횟수가 증가하며, 이때 위층에 가해지는 본딩 하중이 아래 접합부에도 작용하여 추가 붕괴가 발생한다. "
+  "일괄 리플로우 단계에서는 척 온도를 올려 전 접합부를 동시에 용융시키고, 표면장력에 의한 자기정렬을 시상수 2 s, 잔류 오차 0.15 μm의 1차 수렴으로 모사한다.")
+P("가압 중 헤드의 횡방향 변위(본딩 시프트)는 중간 과제 rev B 구조 해석값 1.36 μm @ 50 N을 하중에 비례시켜 적용한다. 층 i를 바로 아래 다이 기준으로 정렬하면 시프트가 식 (3)과 같이 누적된다.")
+EQ("e_{i} = Σ_{k=1…i} δ_{k} + ε_{i},     δ_{k} = 1.36 μm × F_{k} / 50 N")
+H("3.4 판정 지표", 2)
+P("판정 기준은 표 1과 같다. 정렬 허용치는 PBL 강의 자료의 ±1 μm를, 불량 유형은 칩렛 기술 강의 자료의 분류를 따랐다[9].")
+T("접합 품질 판정 기준", [
+    ["지표", "정의", "판정"],
+    ["붕괴율 c", "식 (2)", "c ≥ 85 %: 브리지, 목표 50 %"],
+    ["TAL", "계면 온도가 221 °C를 넘은 누적 시간", "목표 5 s"],
+    ["IMC 두께", "포물선 성장, 재용융 시 누적", "3 μm 초과 시 취성 위험"],
+    ["정렬 오차", "기판 기준 절대 위치 오차", "1 μm 초과 시 불합격"],
+    ["미접합", "가열 시점에 다이가 있었으나 계면이 액상선 미도달", "불량"],
+    ["빈 툴 본딩", "다이 없이 본딩 시퀀스를 완료", "불량(미검출 시 치명)"]], [2.6, 7.4, 6.0])
 
-# ================================================================= 4. 아키텍처
-H("4. 시스템 구성")
-F(FIG("concept_arch.png"), "디지털 트윈의 구조",
-  read="가운데 '플랜트'가 가상 장비다. 제어기는 센서값만 보고 명령을 낸다. 고장 주입은 플랜트와 센서에 들어간다. 판정은 참값을 본다.")
-F(SHOT("ui_run_gang_c.png"), "실제 화면: ① 장비 운전 탭 (4단 가접+일괄 리플로우 완료)",
-  read="가운데 3D는 중간 과제 CAD 97부품이 공정에 맞춰 움직이는 모습이다. 왼쪽은 레시피·제어기 버전·고장 주입, 아래는 온도·하중·솔더 높이 그래프, 오른쪽은 적층 단면·경보·판정·기록이다.")
-H("4.1 소프트웨어 구성", 2)
-T([["파일", "하는 일", "핵심 사항"],
-   ["engine.js", "공정 엔진: 플랜트 + v2/v3 제어기 + 상태기계 + 판정", "1 ms 고정 간격, 시드 고정 난수. 웹 화면과 검증 스크립트가 같은 엔진을 쓴다 → 화면에서 본 결과와 보고서 숫자가 같은 코드에서 나온다"],
-   ["scene.js", "3D 장면", "중간 CAD를 cadquery로 삼각형 메시로 바꾸고 압축(97부품, 15만 삼각형, 3.6 MB). 움직이는 부품 묶음(고정/X/Z/광학)은 자동 분류"],
-   ["app.js", "화면(UI)", "운전·비교·공정 윈도우·불량 아틀라스 4개 탭, CSV 기록 저장, 주소창 파라미터로 시나리오 재현"],
-   ["atlas.js", "불량 아틀라스", "강의 불량 유형(칩렛 강의 p41, 61, 62) ↔ 장비 변수 ↔ 트윈 재현 버튼"],
-   ["verify/issues.js", "정량 검증", "결함별 v2/v3 비교, 반복 실행(몬테카를로), 결과를 results.json과 CSV로 저장"]],
-  [2.6, 5.0, 9.0])
-H("4.2 공정 상태기계", 2)
-P("READY(대기) → PICKUP → ALIGN → APPROACH → SEARCH → LOAD → HEAT → HOLD → COOL → RELEASE → (적층이면 다음 층 반복) → (가접 전략이면 GANG 일괄 리플로우) → DONE(완료). "
-  "v3에는 비정상 상황을 위한 상태를 더했다. PAUSE(피드홀드), ABORT(안전 중단: 히터를 끄고 힘을 유지한 채 식힘), FAULT(고장 정지), RECOVER(원점 복귀). 경보 17종은 코드·원인·조치를 한국어로 보여 준다.")
-H("4.3 v2와 v3 제어의 차이", 2)
-T([["부분", "v2 (중간)", "v3 (기말)"],
-   ["온도", "PID, 히터 열전대 기준", "피드포워드 + PI + 안티와인드업 + **기준 거버너** + 열전대 지연 보상 + **계면 온도 관측기**"],
-   ["힘·높이", "솔더가 녹아도 같은 힘(20 N) 유지", "녹으면 6 N으로 낮추고, 목표 붕괴에 닿으면 **높이를 고정**(툴 높이 센서)"],
-   ["접촉 판정", "샘플 1개가 0.3 N을 넘으면 접촉", "5개 평균 + 연속 3회, 힘 제어는 중앙값 필터"],
-   ["유지 시간", "히터가 목표에 들어온 뒤 5 s", "계면 추정 온도가 221 °C 위에 있는 시간(TAL)을 직접 잼"],
-   ["안전", "도어 열리면 이동만 정지(닫으면 저절로 재개), 400 s 시간 초과", "피드홀드/안전 중단, 타당성 검사, 가열 워치독, 탐색 깊이 제한, 진공 확인·재시도, RESET→복구"],
-   ["정렬", "바로 아래 칩 기준", "기판 기준 마크(글로벌 피듀셜) + 밀림 사전 보정, 기판 패드 열팽창 보정"]],
-  [2.0, 5.4, 9.2], hl_col=2)
-H("4.4 HBM 적층 모델", 2)
-P("N단 적층에서는 이미 붙은 접합부들을 **열의 사슬**로 연결했다(층 사이 열전도, 다이 두께 0.1 mm [가정]). 각 접합부는 온도, 솔더 높이, 녹은 횟수, 누적 TAL, IMC 두께, 기판 기준 위치를 따로 기억한다. "
-  "위층을 가열하면 열이 아래로 내려가 아래 접합부가 다시 녹을 수 있고, 녹은 아래 접합부는 위층 본딩 힘을 받아 다시 눌린다. "
-  "일괄 리플로우에서는 척 온도를 올려 모든 접합부를 한 번에 녹이고, 녹은 솔더의 표면장력이 칩을 패드 중심으로 끌어당기는 **자기정렬**(시상수 2 s, 잔류 0.15 μm [가정])을 적용했다.")
-note("과제 안내 p11의 하이브리드 본딩(구리끼리 직접 붙임)은 솔더가 없으므로 이 모델의 범위 밖이다. 7장 한계에 적었다.")
+# ================================================================= 4. 제어기
+H("4. 제어기 설계")
+H("4.1 기준 제어기 v2", 2)
+P("v2는 히터 열전대를 궤환하는 PID 온도 제어, 로드셀을 궤환하는 PI 하중 제어, 그리고 PICKUP → ALIGN → APPROACH → SEARCH → LOAD → HEAT → HOLD → COOL → RELEASE의 상태기계로 구성된다. "
+  "접촉은 로드셀 단일 샘플이 0.3 N을 넘을 때 판정하고, 유지 시간은 히터가 목표 온도에 진입한 뒤 5 s로 계수한다. 안전 기능은 도어 인터록(이동 정지), 55 N 과하중 인터록, 공정 400 s 시간 초과로 한정된다.")
+H("4.2 개선 제어기 v3", 2)
+P("v3의 변경은 표 2의 7개 플래그로 분리된다. 모든 플래그를 끄면 v2와 동일한 코드 경로가 실행되고, 개별 플래그만 켠 실행으로 해당 항목의 기여를 측정한다.")
+T("v3 개선 항목과 대응 결함", [
+    ["플래그", "내용", "대응"],
+    ["thermalFF", "모델 기반 피드포워드, 조건부 적분 안티와인드업, 기준 거버너, 열전대 지연 정합 설정치", "I-09"],
+    ["contactFilt", "5-샘플 이동평균의 연속 3회 초과로 접촉 판정, 진공 확인 및 재시도", "I-02"],
+    ["bondHeight", "용융 감지 시 하중 20 → 6 N 전환, 목표 붕괴 도달 시 툴 높이 고정", "I-04"],
+    ["talHold", "계면 온도 관측기 기반 TAL 계수", "I-03"],
+    ["safety", "타당성 검사, 가열 워치독, 탐색 깊이 제한, 피드홀드, 복구 시퀀스", "I-01, I-05~I-08"],
+    ["pitchComp", "기판 패드 피치의 CTE 선보상(척 150 °C 기준)", "I-10"],
+    ["globalAlign", "기판 글로벌 피듀셜 기준 정렬, 본딩 시프트 선보상", "S-02"]], [2.4, 11.0, 2.6])
+P("온도 제어에서 기준 거버너는 매 스텝 식 (1)의 출력 여유로부터 허용 승온 속도를 계산하고, 요청 속도가 이를 넘으면 설정치 증가율을 제한한다. 또한 0.3 s 지연된 열전대와 비교되는 설정치에도 같은 지연을 적용하여, "
+  "승온 중 구조적으로 발생하는 추종 오차가 적분항에 누적되지 않게 하였다. 계면 온도 관측기는 측정된 히터 온도와 투입 전력을 2-노드 모델에 입력하여 계면 온도를 추정하며, 이 추정치가 용융 감지(bondHeight)와 TAL 계수(talHold)에 사용된다.")
+P("안전 기능은 감시 대상과 독립된 물리량을 사용하도록 설계하였다. 열전대의 타당성은 투입 전력으로 예측한 히터 온도와의 잔차로 판단하며(식 (4)), 로드셀의 고장은 하중이 아니라 Z 위치, 즉 예상 접촉 높이 대비 하강 깊이로 감시한다. "
+  "가열 워치독은 출력 80 % 이상에서 3 s 동안 승온 속도가 2 K/s 미만이면 고장으로 판정한다. 도어 개방 시에는 가열 구간이면 히터를 즉시 차단하고 하중을 유지한 채 냉각하는 안전 중단을, 그 외 구간이면 피드홀드를 수행하며, 재개는 작업자 명령으로만 허용한다.")
+EQ("|T̂_{h} − T_{meas}| > 25 K,  t > 0.5 s  ⇒  E05 (히터 차단)")
+H("4.3 적층 공정 전략", 2)
+P("순차 TCB는 각 층을 완전 용융 접합한다. 대안으로 구현한 가접-일괄 리플로우 전략은 각 층을 액상선 아래인 200 °C, 10 N에서 2 s간 가압하여 위치만 고정하고, 전 층 적층 후 척을 255 °C로 승온하여 모든 접합부를 1회 용융시킨다. "
+  "두 전략은 동일한 v3 제어기와 플랜트에서 실행되며 레시피만 다르다.")
 
-# ================================================================= 5. 트러블슈팅
-pagebreak()
-H("5. 트러블슈팅 — 결함 발견, 원인, 수정, 결과")
-P("이 장이 보고서의 핵심이다. 결함은 세 묶음으로 나눴다. **I(Issue)**는 단일 칩 장비 자체의 결함, **S(Stack)**는 적층으로 확장하며 생긴 문제, **D(Development)**는 개발하면서 실제로 부딪힌 버그다.")
-BOX(["각 결함은 **한 줄 요약(주황 상자) → 현상(어떻게 발견했나) → 원인 → 수정 → 결과(같은 시드에서 전후 비교)** 순서다.",
-     "그래프에서 **주황은 v2(중간), 파랑은 v3(기말)**이다. 모든 그래프 아래에 '읽는 법'을 달았다.",
-     "같은 내용이 GitHub 저장소의 docs/TROUBLESHOOTING.md와 커밋 이력에 실제 개발 순서대로 남아 있다."], "EEF4FB", "이 장을 읽는 법", 10)
-T([["ID", "결함", "v2", "v3", "고친 방법"],
-   ["I-01", "가열 중 도어를 열어도 히터가 켜져 있음", f"히터 {I01['v2']['heat']['heater_on_with_door_open_s']} s 계속, 닫으면 저절로 재개", "즉시 차단 / 피드홀드", "인터록 재설계"],
-   ["I-02", "잡음 한 번에 '접촉'으로 착각 → 빈 툴로 본딩", f"{nd_n2:.1f} / {nd_h2:.1f} %", f"{nd_n3:.0f} / {nd_h3:.0f} %", "접촉 필터 + 진공 확인"],
-   ["I-03", "히터 온도에 따라 실제 녹아 있는 시간이 들쭉날쭉", f"편차 {I03['v2']['TAL_spread_s']} s", f"편차 {I03['v3']['TAL_spread_s']} s", "계면 온도 관측기"],
-   ["I-04", "솔더가 녹아도 계속 눌러 과붕괴", f"{I04['v2'][0]:.0f} %", f"{I04['v3'][0]:.0f} %", "본드 높이 제어"],
-   ["I-05", "열전대가 빠지면 히터 폭주", f"{I05['v2']['true_heater_max_C']:.0f} °C, 미검출", f"{I05['v3']['detect_after_s']} s에 검출", "타당성 검사"],
-   ["I-06", "히터가 끊겨도 한참 모름", f"{I06['v2']['stop_after_s']:.0f} s 후 정지", f"{I06['v3']['stop_after_s']} s", "워치독 + 타당성"],
-   ["I-07", "로드셀이 끊기면 칩을 짓누름", f"실제 {I07['v2']['true_force_max_N']:.0f} N", f"{I07['v3']['true_force_max_N']:.1f} N", "탐색 깊이 제한"],
-   ["I-08", "고장 뒤 되돌아갈 방법이 없음", "프로그램 재시작", f"{I08['v3']['time_to_ready_s']} s 후 대기 복귀", "RESET→복구"],
-   ["I-09", "히터 한계보다 빠른 승온 요청", f"목표-실제 차이 {th60[0]['sp_meas_gap_max_C']:.0f} °C", f"{th60[1]['sp_meas_gap_max_C']:.1f} °C", "기준 거버너"],
-   ["I-10", "열팽창 차이로 가장자리 어긋남", f"{I10['chuck_150']['v2']:.1f} μm", f"{abs(I10['chuck_150']['v3']):.1f} μm", "패드 간격 보정"],
-   ["S-01", "적층 시 아래층 재용융·과붕괴", "4층 모두 브리지", "가접+일괄: 30 %", "공정 전략 변경"],
-   ["S-02", "정렬 오차가 층마다 누적", f"{mv2['mean_worst_um']} μm", f"{mv3['mean_worst_um']} μm", "기판 기준 정렬"],
-   ["S-03", "재용융이 IMC를 키우는가", "< 3 μm", "< 3 μm", "추적만(차이 없음)"]],
-  [1.2, 5.2, 3.6, 3.0, 3.6], size=8.5)
+# ================================================================= 5. 검증 방법
+H("5. 검증 방법")
+P("검증 시나리오는 표 3과 같다. 단일 실행 시나리오는 특정 시점에 고장을 주입하고 정지까지의 시간, 참값 기준 최대 온도·하중, 경보 코드를 기록한다. 통계 시나리오는 시드를 바꾸어 반복 실행한다. "
+  "모든 비교에서 v2와 v3는 같은 시드를 사용하므로 두 제어기는 동일한 잡음 열과 고장 시점을 경험한다. 제거 실험은 v2에 단일 플래그를 추가한 구성(예: v2+contactFilt)으로 수행하였다.")
+T("검증 시나리오", [
+    ["ID", "시나리오", "실행"],
+    ["I-01", "가열 중 도어 3 s 개방 / 접근 중 개방 후 폐쇄", "단일"],
+    ["I-02", "로드셀 평상 잡음 / 임펄스 잡음 증가", "시드 200 × 2"],
+    ["I-03", "히터 설정 260~360 °C, 5 s 유지", "6조건"],
+    ["I-04", "레시피 4종(300 °C·20 N 등)", "4조건"],
+    ["I-05~I-07", "유지 중 열전대 이탈 / 히터 단선 / 로드셀 단선", "단일"],
+    ["I-08", "비상정지 후 RESET", "단일"],
+    ["I-09", "300 °C·15 K/s, 300 °C·60 K/s, 400 °C·60 K/s 승온 요청", "3조건"],
+    ["I-10", "척 100~230 °C", "4조건"],
+    ["S-01", "4단·8단 순차 TCB vs 가접+일괄, 1~8단 최하층 추적", "단일 + 스윕"],
+    ["S-02", "8단 층별 정렬, 4단 정렬", "단일 + 시드 50"],
+    ["S-03", "재용융에 따른 IMC 두께", "S-01과 동일"]], [2.0, 10.6, 3.4])
 
-H("5.1 안전·에러 처리 (I-01, I-05~I-08)", 2)
-ISSUE("I-01  도어를 열어도 히터와 이동이 멈추지 않는다",
-      "**한 줄로** 작업자가 장비 문을 열어도 v2는 계속 가열했고, 문을 닫으면 저절로 다시 움직였다. 손이 안에 있을 수 있는 순간이다.",
-      [("현상", f"가열 중 도어를 3 s 열었다. v2는 그동안 히터를 켜 둔 채 경보 없이 공정을 끝까지 진행했다. 접근 중 도어를 열었다 닫으면 **{I01['v2']['approach']['auto_restart_after_close_s']} s 만에 Z축이 다시 움직였다**."),
-       ("원인", "v2 인터록은 '이동 정지'만 했다. 히터는 끄지 않았고, 도어가 닫히면 조건이 풀려 저절로 재개됐다."),
-       ("수정", "뜨거운 구간에서 도어가 열리면 경보 E02와 함께 히터를 즉시 끄고, 힘을 유지한 채 식히는 안전 중단으로 바꿨다. 가열 전 구간은 W02 피드홀드로 멈춘 뒤 **작업자가 RESUME을 눌러야만** 재개한다."),
-       ("결과", f"도어가 열린 동안 히터가 켜져 있던 시간 {I01['v2']['heat']['heater_on_with_door_open_s']} s → **{I01['v3']['heat']['heater_on_with_door_open_s']} s**. 저절로 재개되는 일은 없어졌다.")])
-ISSUE("I-05  열전대가 빠지면 히터가 폭주한다",
-      "**한 줄로** 온도계(열전대)가 히터에서 떨어지면 v2는 '식었다'고 착각해 최대로 가열했다. v3는 '이 전력이면 이 온도여야 한다'는 예측과 비교해 0.5초 만에 멈춘다.",
-      [("현상", f"유지 단계에서 열전대를 떼어 냈다. 측정 온도가 떨어지자 v2는 출력을 최대로 올렸고, 실제 히터는 **{I05['v2']['true_heater_max_C']:.0f} °C**까지 올랐다. 경보는 0건이었다. 하드웨어 차단(450 °C) 바로 아래다."),
-       ("원인", "측정값이 물리적으로 그럴듯한지 확인하는 기능이 없었다. 제어기는 센서를 무조건 믿었다."),
-       ("수정", "**타당성 검사**: 넣은 전력으로 히터 온도를 예측하는 모델을 함께 돌린다. 예측과 측정이 25 K 이상, 0.5 s 넘게 어긋나면 E05로 히터를 끈다."),
-       ("결과", f"히터 최고 {I05['v3']['true_heater_max_C']:.0f} °C, 이탈 후 **{I05['v3']['detect_after_s']} s** 만에 정지.")],
-      (FIG("fig_I05_tc.png"), "유지 중 열전대 이탈 [모의]", {"width": 12.5, "read": "점선은 제어기가 보는 측정값, 실선은 실제 히터 온도다. v2(주황)는 측정값이 떨어지는 동안 실제 온도가 400 °C 넘게 치솟는다. v3(파랑)는 바로 꺼져 식는다."}))
-ISSUE("I-06 · I-07 · I-08  센서·히터가 끊겼을 때와 그 뒤의 복구",
-      "**한 줄로** 센서가 고장 나면 그 센서를 쓰는 안전장치도 함께 죽는다. 그래서 다른 물리량(위치, 승온 속도)으로 감시를 겹쳤고, 고장 뒤에는 버튼 하나로 원점에 돌아오게 했다.",
-      [("히터 단선 (I-06)", f"v2의 유일한 범용 감시는 '공정 400 s 초과'였다. 그래서 히터가 끊겨도 {I06['v2']['stop_after_s']:.0f} s 동안 기다렸다. v3는 '출력이 80 % 이상인데 3 s 동안 2 K/s도 안 오르면 이상'으로 보는 가열 워치독(E06)과 타당성 검사를 갖췄다. 이번 시험에서는 타당성 검사가 먼저 걸려 **{I06['v3']['stop_after_s']} s**에 멈췄다."),
-       ("로드셀 단선 (I-07)", f"힘 신호가 0에 고정되자 v2는 '아직 안 닿았다'고 보고 계속 내려갔다. 실제 힘은 **{I07['v2']['true_force_max_N']:.0f} N**, 칩이 깨지는 기준(약 118 N [가정])의 4배를 넘었다. 55 N 과하중 인터록은 **측정된 힘**을 보기 때문에 센서가 끊기면 함께 무력화된다. "
-                          f"v3는 위치로 감시한다. 닿을 것으로 예상한 높이보다 일정 깊이 이상 내려가면 E09로 멈춘다. 실제 최대 힘 **{I07['v3']['true_force_max_N']:.1f} N**."),
-       ("복구 (I-08)", f"v2는 고장 뒤 되돌아갈 경로가 없어 프로그램을 다시 시작해야 했다. v3는 고장 정지 → RESET → 복구(Z 올림 → 광학 후퇴 → X 원점) → 대기 경로를 갖췄다. 비상정지 후 **{I08['v3']['time_to_ready_s']} s** 만에 새 공정을 시작할 수 있다. 비상정지 버튼이나 도어가 풀리지 않았으면 RESET을 거부한다.")],
-      (FIG("fig_safety_detect.png"), "고장이 난 뒤 장비가 멈추기까지 걸린 시간 [모의]", {"width": 12.5, "read": "막대가 짧을수록 빨리 멈춘 것이다. 가로축은 로그 눈금(10배 간격)이라, 주황(v2)과 파랑(v3)의 차이가 수십~수백 배다."}))
+# ================================================================= 6. 결과
+H("6. 결과")
+P("표 4는 전체 결과를 요약한다. 이하 절에서는 결함의 원인과 수정의 효과를 항목별로 기술한다.")
+T("결함별 v2/v3 비교 (동일 시드)", [
+    ["ID", "결함", "v2", "v3"],
+    ["I-01", "도어 개방 중 히터 유지, 폐쇄 시 자동 재기동", f"히터 {I01['v2']['heat']['heater_on_with_door_open_s']} s 유지, 즉시 재기동", "즉시 차단(E02), 수동 재개"],
+    ["I-02", "임펄스 잡음에 의한 접촉 오판정, 빈 툴 본딩", f"{nd_n2:.1f} % / {nd_h2:.1f} %", f"{nd_n3:.0f} % / {nd_h3:.0f} %"],
+    ["I-03", "히터 기준 유지에 따른 TAL 편차", f"{I03['v2']['TAL_spread_s']} s", f"{I03['v3']['TAL_spread_s']} s"],
+    ["I-04", "용융 후 하중 유지에 의한 과붕괴", f"{I04['v2'][0]:.0f} %", f"{I04['v3'][0]:.1f} %"],
+    ["I-05", "열전대 이탈 시 히터 폭주", f"{I05['v2']['true_heater_max_C']:.0f} °C, 미검출", f"{I05['v3']['true_heater_max_C']:.0f} °C, {I05['v3']['detect_after_s']} s"],
+    ["I-06", "히터 단선 검출 지연", f"{I06['v2']['stop_after_s']} s ({I06['v2']['alarm']})", f"{I06['v3']['stop_after_s']} s ({I06['v3']['alarm']})"],
+    ["I-07", "로드셀 단선 시 과하중", f"{I07['v2']['true_force_max_N']:.0f} N", f"{I07['v3']['true_force_max_N']:.1f} N"],
+    ["I-08", "고장 후 복구 경로 부재", "RESET 불가", f"{I08['v3']['time_to_ready_s']} s 후 READY"],
+    ["I-09", "출력 한계 초과 승온 요청(60 K/s)", f"추종 오차 {th60[0]['sp_meas_gap_max_C']:.0f} °C", f"{th60[1]['sp_meas_gap_max_C']:.1f} °C"],
+    ["I-10", "CTE 불일치 가장자리 오차(척 150 °C)", f"{I10['chuck_150']['v2']:.2f} μm", f"{abs(I10['chuck_150']['v3']):.2f} μm"],
+    ["S-01", "순차 적층 최하층 재용융·과붕괴(4단)", "전 층 100 %", f"순차 {j4['v3_seq'][0]['collapse']} %, 일괄 {j4['v3_gang'][0]['collapse']} %"],
+    ["S-02", "정렬 오차 누적(4단 최악층, 시드 50)", f"{mv2['mean_worst_um']} μm, {mv2['exceed_1um']}/50 불합격", f"{mv3['mean_worst_um']} μm, {mv3['exceed_1um']}/50"],
+    ["S-03", "재용융에 따른 IMC 증가", "< 3 μm", "< 3 μm"]], [1.3, 6.6, 4.1, 4.0], size=8)
 
-H("5.2 센싱과 공정 제어 (I-02~I-04, I-09, I-10)", 2)
-ISSUE("I-02  로드셀 잡음 한 번에 '닿았다'고 착각 → 빈 툴로 본딩",
-      "**한 줄로** 힘 센서의 순간 잡음을 '다이에 닿았다'로 오해해 허공에서 다이를 집으려 했고, 다이 없이 접합을 '완료'했다. 여러 번 확인하는 필터로 0 %가 됐다.",
-      [("현상", f"200번 반복 실행에서 평상 잡음일 때 {nd_n2:.1f} %, 잡음이 심할 때 **{nd_h2:.1f} %**가 다이 없이 접합을 끝까지 진행했다. 그래도 v2는 '완료'를 표시했다."),
-       ("원인", "v2는 샘플 1개가 0.3 N을 넘으면 접촉으로 판정했다. 순간 잡음(0.15~0.45 N) 하나로 허공에서 진공을 켰고, 그 뒤 진공이 제대로 잡혔는지 확인하지 않았다."),
-       ("수정", "5개 샘플 평균이 연속 3번 기준을 넘어야 접촉으로 본다. 진공 압력이 형성되지 않으면 W10 경보로 최대 2번 다시 시도하고, 그래도 안 되면 E10으로 멈춘다."),
-       ("결과", f"**{nd_n3:.0f} % / {nd_h3:.0f} %**. 접촉 필터 스위치 **하나만** 켜도 0 %가 되어 원인을 정확히 짚을 수 있었다.")],
-      (FIG("fig_I02_contact.png"), "200번 반복 실행 중 다이 없이 접합을 끝낸 비율 [모의]", {"width": 11.5, "read": "막대가 높을수록 나쁘다. 오른쪽(잡음 심함)에서 v2는 85 %를 넘고, v3는 두 조건 모두 0이다."}))
-ISSUE("I-04  솔더가 녹은 뒤에도 계속 누른다 → 과붕괴·브리지",
-      "**한 줄로** 녹은 솔더는 힘을 버티지 못하는데 v2는 같은 힘으로 계속 눌러 솔더가 끝까지 짓눌렸다. v3는 녹는 순간 힘을 줄이고 목표 높이에서 멈춘다.",
-      [("현상", f"기본 레시피(300 °C, 20 N)에서 붕괴율 **{I04['v2'][0]:.0f} %**, 브리지가 생겼다. 시험한 레시피 4종 모두 100 %였다. 칩렛 강의 p62의 '브리지·단락' 불량이 장비 설정 하나로 재현된 것이다."),
-       ("원인", "액상 솔더는 하중을 지탱하지 못한다. 그런데 v2는 솔더가 녹았는지 모른 채 같은 힘을 계속 걸었다."),
-       ("수정", "계면 추정 온도로 녹은 것을 감지하면 힘을 6 N으로 낮춘다. 툴 높이 센서로 목표 붕괴(50 % [목표])에 닿으면 **위치를 고정**한다(더 누르지 않음)."),
-       ("결과", f"{I04['v2'][0]:.0f} % → **{I04['v3'][0]:.0f} %**."),
-       ("남은 것", f"330 °C·50 N 같은 고온·고하중에서는 v3도 {I04['v3'][1]:.0f} %로 브리지 기준을 넘었다. 녹은 것을 감지하는 짧은 지연 동안 이미 눌리기 때문이다. 이런 조합은 레시피 상한으로 막아야 하며, ③ 공정 윈도우 탭에서 확인할 수 있다.")],
-      (FIG("fig_I04_collapse.png"), "공정 중 솔더 높이 변화 [모의]", {"width": 12.5, "read": "세로축은 솔더 높이(높을수록 덜 눌림), 빨간 점선 아래가 브리지 영역이다. v2(주황)는 녹자마자 0까지 떨어지고, v3(파랑)는 목표 부근에서 멈춘다."}))
-ISSUE("I-03  '5초 유지'의 기준이 히터라서 실제로 녹아 있는 시간이 흔들린다",
-      "**한 줄로** 칩 아래는 히터보다 늦게, 덜 뜨거워진다. v2는 히터 기준으로 시간을 재서 조건에 따라 실제 접합 시간이 크게 달랐다. v3는 칩 아래 온도를 추정해 직접 잰다.",
-      [("현상", f"히터 온도를 260~360 °C로 바꾸면, 같은 '5 s 유지'라도 실제 계면이 녹아 있던 시간(TAL)이 {min(I03['v2']['TAL_s']):.1f}~{max(I03['v2']['TAL_s']):.1f} s로 변했다."),
-       ("원인", "계면은 히터보다 30~50 °C 낮고 늦게 따라온다. v2는 히터 온도를 기준으로 시간을 쟀다."),
-       ("수정", "히터 측정값과 열 모델로 계면 온도를 추정하는 **관측기**를 넣었다. 계면 추정 온도가 녹는점(221 °C)을 넘은 시간을 직접 센다."),
-       ("결과", f"TAL 편차 {I03['v2']['TAL_spread_s']} s → **{I03['v3']['TAL_spread_s']} s**."),
-       ("남은 것", "남은 편차와 '목표 5 s보다 긴 TAL'은 식는 동안 녹아 있는 시간 때문이다. v3도 냉각 중에는 TAL을 제어하지 않는다. 다음 단계로 냉각 속도 제어가 필요하다.")],
-      (FIG("fig_I03_tal.png"), "히터 설정 온도별 실제 TAL [모의]", {"width": 11.5, "read": "가로축은 히터 설정 온도, 세로축은 실제로 녹아 있던 시간이다. 선이 평평할수록 조건이 바뀌어도 품질이 일정하다는 뜻이다. v3(파랑)가 더 평평하다."}))
-ISSUE("I-09  히터 한계보다 빠른 승온 요청 — v3 첫 구현에서 검증이 잡아낸 결함",
-      "**한 줄로** 히터가 낼 수 있는 속도보다 빨리 데우라고 하면 목표값만 앞서 달아나고, 따라잡은 뒤에는 넘친다. 처음 만든 v3도 이 문제를 못 풀었다는 것을 검증 스크립트가 찾아냈다.",
-      [("현상", f"히터가 낼 수 있는 승온 속도는 약 25 K/s다(최대 출력 200 W, 열용량 6.1 J/K [계산]). 60 K/s를 요청하면 v2의 목표값은 6 s 만에 목표 온도로 달아났다. 목표와 측정의 차이는 최대 {th60[0]['sp_meas_gap_max_C']:.0f} °C까지 벌어졌다. "
-               f"정상 속도(15 K/s)에서도 {th15[0]['overshoot_C']:.1f} °C 넘쳤다(오버슈트). **v3 첫 구현(피드포워드 + 안티와인드업)도 60 K/s에서는 나아지지 않았다.** 검증 스크립트를 처음 돌렸을 때 드러났다."),
-       ("원인", "① 목표값이 히터의 한계를 모른다. ② 열전대는 0.3 s 늦게 반응하므로, 데우는 동안 늘 차이가 남고 그것이 적분항에 쌓여 나중에 넘친다."),
-       ("수정", "① **기준 거버너**: 지금 열 손실을 빼고 남은 출력 여유로 낼 수 있는 속도까지만 목표를 올린다. ② 비교 기준도 열전대와 같은 0.3 s 지연을 거친 목표값을 쓴다."),
-       ("결과", f"오버슈트 {th15[0]['overshoot_C']:.2f} → **{th15[1]['overshoot_C']:.2f} °C**(15 K/s), 목표-측정 차이 {th60[0]['sp_meas_gap_max_C']:.0f} → **{th60[1]['sp_meas_gap_max_C']:.1f} °C**(60 K/s). 수정 커밋 66a84d4.")],
-      (FIG("fig_I09_thermal.png"), "400 °C를 60 K/s로 올리라는 요청 [모의]", {"width": 12.5, "read": "점선은 목표값, 실선은 실제 히터 온도다. v2(주황)는 점선이 혼자 먼저 올라가 실선과 크게 벌어진다. v3(파랑)는 점선과 실선이 붙어서 함께 올라간다."}))
-ISSUE("I-10  열팽창 차이로 가장자리 범프가 어긋난다 — 보정이 통하는 범위까지 확인",
-      "**한 줄로** 기판은 칩보다 6배 많이 늘어나서, 데운 상태에서는 칩 가장자리 범프가 패드에서 벗어난다. 패드 간격을 미리 줄여 두면 맞지만, 온도가 바뀌면 다시 어긋난다.",
-      [("현상", f"유기 기판(16 ppm/K)과 실리콘(2.6 ppm/K)의 열팽창 차이 때문에 척 150 °C에서 칩 가장자리 범프가 {I10['chuck_150']['v2']:.1f} μm 어긋났다(칩렛 강의 p41, p61)."),
-       ("수정", "기준 온도에서 늘어나는 차이만큼 기판 패드 간격을 미리 줄여 설계했다."),
-       ("결과", f"150 °C에서 **{abs(I10['chuck_150']['v3']):.1f} μm**."),
-       ("남은 것", f"이 보정은 기판에 새겨진 고정값이다. 척 온도를 바꾸면 다시 어긋난다(100 °C에서 {I10['chuck_100']['v3']:.1f} μm, 230 °C에서 {I10['chuck_230']['v3']:.1f} μm). 결론: **척 온도는 레시피에서 잠가야 하는 값**이다.")],
-      (FIG("fig_I10_cte.png"), "척 온도별 칩 가장자리 어긋남 [모의]", {"width": 11.5, "read": "0에 가까울수록 좋다. v3(파랑)는 150 °C에서만 0이고, 그보다 낮거나 높으면 반대 방향으로 어긋난다."}))
+H("6.1 안전 및 고장 대응", 2)
+P(f"I-01에서 v2의 도어 인터록은 이동만 정지시켰으므로 가열 중 도어가 열린 {I01['v2']['heat']['heater_on_with_door_open_s']} s 동안 히터가 유지되었고, 접근 중 도어를 닫자 {I01['v2']['approach']['auto_restart_after_close_s']*1000:.0f} ms 만에 Z축이 재기동되었다. "
+  "이는 보호 장치 해제 후 자동 재기동을 금지하는 요구[7]에 어긋난다. v3는 가열 구간에서 E02 안전 중단으로 히터 유지 시간을 0 s로 만들었고, 비가열 구간에서는 피드홀드 후 작업자 재개 명령을 요구한다.")
+P(f"I-05에서 유지 중 열전대가 이탈하자 v2는 하강한 지시값을 냉각으로 해석하여 출력을 포화시켰고, 실제 히터 온도는 하드웨어 차단 온도 450 °C 직전인 {I05['v2']['true_heater_max_C']:.1f} °C까지 상승하였다(그림 2). 경보는 발생하지 않았다. "
+  f"v3는 식 (4)의 잔차 조건으로 {I05['v3']['detect_after_s']} s 만에 E05를 발생시켜 {I05['v3']['true_heater_max_C']:.0f} °C에서 가열을 중단하였다.")
+F(FIG("tc_detach.png"), "유지 단계 열전대 이탈 시 히터 실제 온도(실선)와 열전대 지시값(점선).", 12.5)
+P(f"I-06(히터 단선)에서 v2의 유일한 범용 감시는 공정 시간 초과였으므로 정지까지 {I06['v2']['stop_after_s']} s가 걸렸다. v3는 가열 워치독과 타당성 검사를 모두 갖추었으며, 본 시험에서는 타당성 검사가 먼저 작동하여 {I06['v3']['stop_after_s']} s에 정지하였다. "
+  f"I-07(로드셀 단선)에서 하중 신호가 0으로 고정되자 v2는 미접촉으로 판단하여 하강을 계속하였고, 실제 하중은 {I07['v2']['true_force_max_N']:.1f} N에 도달한 뒤 하중 수렴 시간 초과(E12)로 {I07['v2']['stop_after_s']} s에 정지하였다. "
+  "55 N 과하중 인터록은 측정 하중을 감시하므로 센서 단선과 함께 무력화되었다. "
+  f"v3는 하강 깊이로 감시하여 {I07['v3']['stop_after_s']} s에 E09로 정지하였고, 실제 최대 하중은 {I07['v3']['true_force_max_N']:.1f} N이었다. 그림 3은 고장 발생부터 정지까지의 시간을 비교한다. "
+  f"I-08에서 v2는 고장 상태에서 복귀할 경로가 없었으나, v3는 RESET → 복구(Z 상승, 광학 후퇴, X 원점) → READY 경로로 비상정지 후 {I08['v3']['time_to_ready_s']} s 만에 새 공정을 시작할 수 있었다.")
+F(FIG("detect.png"), "센서·구동기 고장 발생부터 정지까지의 시간(로그 축).", 12.5)
 
-H("5.3 HBM 적층으로 확장하며 생긴 문제 (S-01~S-03)", 2)
-ISSUE("S-01  순차 TCB로 쌓으면 아래층이 매번 다시 녹아 눌린다",
-      "**한 줄로** 위층을 붙이는 열이 아래층까지 내려가 1층은 네 번 녹고 결국 브리지가 됐다. 이것은 제어로 못 푸는 공정 구조의 문제라서, 공정 순서 자체를 바꿨다.",
-      [("현상", f"4단 순차 TCB에서 v2는 4층 모두 브리지(100 %)였다. 단일 칩 문제를 모두 고친 v3도 **1층은 {j4['v3_seq'][0]['remelt']}번 녹아 붕괴 {j4['v3_seq'][0]['collapse']} %**로 브리지가 됐다. 위층일수록 덜 녹고 덜 눌렸다(4층 {j4['v3_seq'][3]['remelt']}번, {j4['v3_seq'][3]['collapse']} %)."),
-       ("원인", "위층을 녹이는 열이 얇은 칩(0.1 mm)을 지나 아래 접합부로 내려간다. 다시 녹은 아래 접합부에는 위층을 붙이는 힘이 그대로 실린다. v3의 높이 고정은 지금 붙이는 층만 지킨다. **장비 제어만으로는 풀 수 없다.**"),
-       ("수정", "**공정 전략 변경: 가접(tack) + 일괄 리플로우(gang reflow).** 각 층은 녹는점보다 낮은 200 °C, 10 N으로 2 s만 눌러 자리만 잡아 둔다(가접). 모두 쌓은 뒤 척을 255 °C로 올려 **모든 접합부를 딱 한 번** 녹인다. 이때 녹은 솔더의 표면장력이 칩을 패드 중심으로 끌어당긴다(자기정렬). "
-               "산업에서 MR-MUF 계열이 택한 '층마다 녹이지 않는' 흐름을 개념적으로 따라 했다. 언더필 몰딩은 모델에 넣지 않았다."),
-       ("결과", f"4단: 모든 층 붕괴 **{j4['v3_gang'][0]['collapse']} %, 1번만 녹음**, 판정 양호. 8단에서는 공정 시간도 순차 {S['v3_seq_8']['time_s']} s → 일괄 {S['v3_gang_8']['time_s']} s로 줄었다. "
-               f"4단에서는 일괄({S['v3_gang']['time_s']} s)이 순차({S['v3_seq']['time_s']} s)보다 조금 길다. **층이 많을수록 일괄 전략이 유리하다.**")],
-      (FIG("fig_S01_layers.png"), "4단 적층 층별 솔더 붕괴율 [모의]", {"width": 12, "read": "막대가 85 % 선(브리지)을 넘으면 불량이다. v2는 모든 층이, v3 순차는 1층이 넘는다. 가접+일괄은 모든 층이 30 %로 같다."}))
-F(FIG("fig_S01_bottom.png"), "쌓는 층 수에 따른 1층(최하층) 붕괴율과 녹은 횟수 [모의]",
-  read="가로축은 쌓는 층 수다. 순차(주황·파랑)는 층이 늘수록 1층이 더 많이 녹다가, 5단 이상에서는 위층 열이 1층까지 충분히 내려가지 못해 포화된다. 일괄(초록)은 층 수와 상관없이 일정하다.")
-ISSUE("S-02  바로 아래 칩을 기준으로 정렬하면 오차가 층마다 쌓인다",
-      "**한 줄로** 누를 때마다 헤드가 옆으로 1 μm 남짓 밀리는데, 바로 아래 칩을 기준으로 맞추면 그 밀림이 층마다 더해진다. 중간 과제에서 계산한 바로 그 숫자다.",
-      [("현상", f"v2 방식으로 8단을 쌓으면 기판 기준 오차가 1층 {S['v2_seq_8']['joints'][0]['align']} μm에서 8층 {S['v2_seq_8']['joints'][-1]['align']} μm로 늘었다. 4단을 50번 반복하면 {mv2['exceed_1um']}번 모두 허용 오차 ±1 μm(PBL 강의 p7)를 넘었다."),
-       ("원인", "누르는 동안 헤드가 옆으로 밀리는 양(본딩 시프트)이 층마다 더해진다. 이 양은 중간 과제 rev B 구조 해석에서 계산한 **1.36 μm @ 50 N [계산]**을 힘에 비례해 썼다. **중간에서 계산한 숫자가 기말에서 결함의 원인으로 돌아온 것이다.**"),
-       ("수정", "모든 층을 기판의 기준 마크(글로벌 피듀셜)를 보고 정렬한다. 그리고 레시피의 힘에서 예상되는 밀림만큼 미리 반대로 옮겨 놓는다."),
-       ("결과", f"가장 많이 어긋난 층의 평균 {mv2['mean_worst_um']} ± {mv2['sd']} → **{mv3['mean_worst_um']} ± {mv3['sd']} μm**, 불합격 {mv2['exceed_1um']}/50 → **{mv3['exceed_1um']}/50**.")],
-      (FIG("concept_align.png"), "정렬 기준에 따른 오차 누적 (개념도)", {"width": 12.5, "read": "왼쪽은 층마다 화살표(δ)가 길어진다. 오른쪽은 모든 층이 초록 점선(기판 기준 마크)에 맞춰져 있다."}))
-F(FIG("fig_S02_align.png"), "8단 적층 층별 기판 기준 정렬 오차 [모의]", 12.5,
-  read="가로축은 층 번호, 세로축은 어긋난 거리다. v2(주황)는 위층으로 갈수록 계속 커져 1 μm 선을 넘는다. v3(파랑)는 바닥에 붙어 있다.")
-ISSUE("S-03  재용융은 IMC를 키우는가 — 정직하게 '차이 없음'",
-      "**한 줄로** 여러 번 녹으면 IMC가 두꺼워질 것으로 예상했지만, 이 모델에서는 모든 경우가 기준보다 훨씬 얇아 두 전략을 가르는 근거가 되지 못했다.",
-      [("결과", f"모든 경우 IMC는 2.3 μm 이하로, 기준 3 μm에 못 미쳤다. 일괄 리플로우는 녹아 있는 시간이 길어 오히려 조금 두꺼웠다(8단 1층 {S['v3_gang_8']['joints'][0]['imc']} vs {S['v3_seq_8']['joints'][0]['imc']} μm)."),
-       ("해석", "IMC 성장 속도가 [가정]값이므로, 이 모델로는 IMC를 근거로 전략의 우열을 말하지 않는다.")])
+H("6.2 센싱과 공정 제어", 2)
+P(f"I-02에서 v2는 시드 200회 중 평상 잡음에서 {I02['emi_normal/v2']['false_contact_runs']}회, 임펄스 잡음 증가 조건에서 {I02['emi_high/v2']['false_contact_runs']}회 접촉을 오판정하였고, 그중 각각 {nd_n2:.1f} %와 {nd_h2:.1f} %의 실행이 다이 없이 본딩 시퀀스를 완료하였다(그림 4). "
+  "단일 샘플 임계 판정이 임펄스 잡음 하나로 진공을 조기 작동시켰고, 흡착 여부를 확인하지 않았기 때문이다. v2에 contactFilt 플래그만 추가한 구성에서 두 조건 모두 0 %가 되어, 원인이 접촉 판정 로직 하나로 귀속됨을 확인하였다.")
+F(FIG("contact.png"), "다이 없이 본딩을 완료한 실행의 비율(시드 200).", 10.5)
+P(f"I-04에서 v2는 시험한 레시피 4종 모두에서 붕괴율 100 %를 보였다. 액상 솔더는 하중을 지지하지 못함에도 20 N이 유지되었기 때문이다. v3는 관측기로 용융을 감지하여 하중을 6 N으로 낮추고 목표 붕괴에서 툴 높이를 고정하여, 기본 레시피에서 {I04['v3'][0]:.1f} %를 얻었다(그림 5). "
+  f"다만 330 °C·50 N 레시피에서는 v3도 {I04['v3'][1]:.1f} %로 브리지 기준을 넘었다. 용융 감지 지연 동안 고하중이 작용하기 때문이며, 이 영역은 제어가 아니라 레시피 상한으로 배제해야 한다.")
+F(FIG("collapse.png"), "기본 레시피(300 °C, 20 N)에서 솔더 캡 높이.", 12.5)
+P(f"I-03에서 히터 설정을 260 °C에서 360 °C로 바꾸면 v2의 계면 TAL은 {min(I03['v2']['TAL_s']):.1f} s에서 {max(I03['v2']['TAL_s']):.1f} s로 변하였다. 계면은 히터보다 30~50 °C 낮고 늦게 응답하는데 유지 시간을 히터 기준으로 계수했기 때문이다. "
+  f"관측기 기반 계수로 편차는 {I03['v2']['TAL_spread_s']} s에서 {I03['v3']['TAL_spread_s']} s로 줄었다(그림 6). 잔여 편차와 목표보다 긴 TAL은 냉각 중 용융 시간에서 비롯되며, v3도 냉각 속도는 제어하지 않는다.")
+F(FIG("tal.png"), "히터 설정 온도에 따른 계면 TAL.", 10.5)
+P(f"I-09는 v3의 첫 구현에서 검증 스크립트가 발견한 결함이다. 15 K/s 요청에서 v2의 오버슈트는 {th15[0]['overshoot_C']:.2f} °C였고, 출력 한계(약 25 K/s)를 넘는 60 K/s 요청에서는 설정치가 6 s 만에 목표에 도달하여 추종 오차가 최대 {th60[0]['sp_meas_gap_max_C']:.1f} °C로 벌어졌다(그림 7). "
+  "피드포워드와 안티와인드업만 적용한 첫 구현은 60 K/s에서 개선을 보이지 않았다. 설정치 자체가 실현 불가능한 궤적이었기 때문이다. "
+  f"기준 거버너와 지연 정합 설정치를 추가한 후 오버슈트는 {th15[1]['overshoot_C']:.2f} °C, 60 K/s 추종 오차는 {th60[1]['sp_meas_gap_max_C']:.1f} °C가 되었다.")
+F(FIG("thermal.png"), "400 °C를 60 K/s로 요청했을 때 히터 온도(실선)와 설정치(파선).", 12.5)
+P(f"I-10에서 척 150 °C의 CTE 불일치는 다이 가장자리 범프에 {I10['chuck_150']['v2']:.2f} μm의 오차를 만들었다. 기판 패드 피치 선보상으로 150 °C에서 {abs(I10['chuck_150']['v3']):.2f} μm가 되었으나, 보상은 기판에 고정된 값이므로 "
+  f"척 온도가 100 °C이면 {I10['chuck_100']['v3']:.2f} μm, 230 °C이면 {I10['chuck_230']['v3']:.2f} μm로 다시 벗어났다(그림 8). 척 온도는 레시피에서 고정해야 하는 변수이다.")
+F(FIG("cte.png"), "척 온도에 따른 다이 가장자리 오차. 음영은 ±1 μm.", 10.5)
 
-H("5.4 개발하면서 실제로 겪은 문제 (D-01~D-06)", 2)
-P("보고서용으로 만든 시험이 아니라, 개발 중에 실제로 부딪혀 고친 문제들이다. 모두 커밋 이력에 남아 있다.")
-T([["ID", "문제", "원인", "해결"],
-   ["D-01", "중간 CAD를 웹으로 옮기려는데 cadquery 불러오기 실패", "설치된 라이브러리에 3D 표시용 클래스가 빠져 있음", "해당 클래스 3개를 빈 껍데기로 대신하고 형상 변환만 사용"],
-   ["D-02", "v3 힘 제어가 495 N까지 누름", "잡음 필터의 기억값이 탐색 단계에서만 갱신 → 가압 단계에서 옛날 0 N이 남음", "센서 처리 함수에서 매 순간 갱신하도록 구조 변경"],
-   ["D-03", "적층 단면·3D에 마지막 층이 두 번 그려짐", "아래층 목록에 넣은 뒤에도 '접합됨' 표시가 남음", "조건을 고쳐 한 번만 그림"],
-   ["D-04", "숨겨진 탭에서 그림 오류", "보이지 않는 캔버스 폭이 0 → 반지름이 음수", "보일 때 다시 그림"],
-   ["D-05", "공정 윈도우 230 °C 열 전체가 '다이 없음'", "덜 녹아 안 붙은 다이를 '집기 실패'로 해석", "가열 시작 시점에 다이가 있었는지로 판정 → '미접합'으로 정상화"],
-   ["D-06", "3D 화면에서 다이·툴이 척 안에 파묻히고 다이 하나가 공중에 떠 보임", "엔진(기판 윗면 96 mm)과 CAD(112 mm)의 높이 기준이 16 mm 다름, 중간 CAD의 표시용 다이 형상이 남아 있음", "화면 변환에 기준 차이를 보정, 남은 형상 숨김. 계산 결과는 그대로(표시만 수정)"]],
-  [1.2, 4.6, 5.2, 5.6], size=8.5)
-BOX(["**D-02는 '필터를 넣었더니 오히려 위험해진' 사례다.** 신호 처리를 추가할 때는 그 기억값이 **언제 갱신되는지까지** 설계해야 한다. 이 문제 이후 모든 센서 처리를 한 함수(sense)에 모았다.",
-     "**D-06은 시연 중에 화면을 본 사람이 발견했다.** 숫자 검증만으로는 못 잡는 문제가 있고, 눈으로 보는 시연도 검증의 일부다."], "EEF4FB", "배운 점", 10)
+H("6.3 적층", 2)
+P(f"S-01에서 4단 순차 TCB 시 v2는 모든 층이 붕괴 100 %였다. 단일 다이 결함을 모두 수정한 v3에서도 최하층은 {j4['v3_seq'][0]['remelt']}회 용융되어 붕괴 {j4['v3_seq'][0]['collapse']} %로 브리지 판정을 받았고, "
+  f"위층으로 갈수록 용융 횟수와 붕괴율이 감소하였다(최상층 {j4['v3_seq'][3]['remelt']}회, {j4['v3_seq'][3]['collapse']} %). 표 5와 그림 9는 층별 결과를 보인다. "
+  "위층 접합 시의 열이 0.1 mm 다이를 통해 아래로 전달되어 아래 접합부를 재용융시키고, 재용융된 접합부에 위층 본딩 하중이 작용하기 때문이다. v3의 높이 고정은 현재 접합 중인 층만 보호하므로 이 기구는 제어로 차단되지 않는다.")
+T("4단 적층 층별 용융 횟수와 붕괴율", [
+    ["층", "v2 순차", "v3 순차", "v3 가접+일괄"]] + [
+    [f"L{i+1}" + (" (최하)" if i == 0 else " (최상)" if i == 3 else ""),
+     f"{j4['v2_seq'][i]['remelt']}회, {j4['v2_seq'][i]['collapse']} %", f"{j4['v3_seq'][i]['remelt']}회, {j4['v3_seq'][i]['collapse']} %",
+     f"{j4['v3_gang'][i]['remelt']}회, {j4['v3_gang'][i]['collapse']} %"] for i in range(4)] + [
+    ["공정 시간", f"{S['v2_seq']['time_s']} s", f"{S['v3_seq']['time_s']} s", f"{S['v3_gang']['time_s']} s"]],
+  [3.0, 4.0, 4.0, 4.0], align="lccc")
+F(FIG("layers.png"), "4단 적층 층별 붕괴율. 가로선은 브리지 기준 85 %.", 11.5)
+P(f"가접-일괄 리플로우로 전략을 바꾸자 모든 층이 1회 용융, 붕괴 {j4['v3_gang'][0]['collapse']} %로 균일해졌다. 그림 10은 적층 수에 따른 최하층 거동이다. 순차 방식에서 최하층 용융 횟수는 5단까지 층 수와 함께 증가한 뒤 포화되는데, "
+  f"5단 이상에서는 최상층의 열이 최하층까지 액상선 이상으로 전달되지 않기 때문이다. 공정 시간은 4단에서 일괄 방식이 {S['v3_gang']['time_s']} s로 순차({S['v3_seq']['time_s']} s)보다 길었으나, 8단에서는 {S['v3_gang_8']['time_s']} s로 순차({S['v3_seq_8']['time_s']} s)보다 짧아 적층 수가 클수록 유리하였다.")
+F(FIG("bottom.png"), "적층 수에 따른 최하층 접합부의 (a) 붕괴율과 (b) 용융 횟수.", 13.5)
+P(f"S-02에서 v2 방식(바로 아래 다이 기준 정렬)으로 8단을 적층하면 기판 기준 오차가 1층 {S['v2_seq_8']['joints'][0]['align']} μm에서 8층 {S['v2_seq_8']['joints'][-1]['align']} μm로 단조 증가하였다(그림 11). 식 (3)의 시프트 누적이 원인이며, "
+  "이 시프트는 중간 과제의 구조 해석값을 그대로 사용한 것이다. 기판 글로벌 피듀셜 기준 정렬은 누적 항을 제거하고, 레시피 하중에서 예상되는 시프트의 선보상은 층별 편향을 제거한다. "
+  f"시드 50회 4단 적층에서 최악층 오차는 {mv2['mean_worst_um']} ± {mv2['sd']} μm에서 {mv3['mean_worst_um']} ± {mv3['sd']} μm로, 불합격은 {mv2['exceed_1um']}/50에서 {mv3['exceed_1um']}/50으로 감소하였다.")
+F(FIG("align.png"), "8단 적층 층별 기판 기준 정렬 오차.", 11.5)
+P(f"S-03에서 재용융이 IMC를 증가시킬 것으로 예상하였으나, 모든 조건에서 IMC는 2.3 μm 이하로 기준 3 μm에 미치지 않았다. 일괄 방식은 용융 시간이 길어 오히려 약간 두꺼웠다(8단 최하층 {S['v3_gang_8']['joints'][0]['imc']} μm 대 {S['v3_seq_8']['joints'][0]['imc']} μm). "
+  "IMC 성장 계수가 가정값이므로 본 모델로는 IMC를 근거로 두 전략의 우열을 판단하지 않는다.")
 
-# ================================================================= 6. 장비 고도화 결과
-pagebreak()
-H("6. 장비 고도화 결과 — 화면과 기능")
-P("웹 디지털 트윈은 네 개 탭으로 구성된다. **설치나 인터넷 없이** index.html을 더블클릭하면 실행되고, GitHub Pages 주소(" + WEB + ")로도 바로 열린다.")
-F(SHOT("ui_run_seq_mid_c.png"), "① 장비 운전 탭: v2로 4단 순차 TCB를 하는 중 (4층 냉각 단계)",
-  read="3D에서 뜨거워진 툴(주황)이 쌓인 칩을 누르고 있다. 오른쪽 위 적층 단면은 모든 층이 빨간 테두리(붕괴 100 %, 브리지)다. 아래 세 그래프는 온도·힘·솔더 높이이고, 솔더 높이가 층마다 0까지 떨어지는 것이 보인다.")
-F(SHOT("ui_compare_c.png"), "② v2 vs v3 비교 탭: 같은 레시피·같은 시드로 두 제어기를 나란히 실행 (4단 순차 TCB)",
-  read="왼쪽이 v2, 오른쪽이 v3다. 같은 장비, 같은 잡음인데 제어기만 다르다.")
-B(["**① 장비 운전**: 중간 CAD 3D가 공정에 맞춰 움직인다(Z·X·광학 축, 히터 발열 색, 쌓이는 칩). 경보가 뜨면 원인과 조치가 바로 보이고, RESET으로 복구한다. 기록을 CSV로 저장할 수 있다.",
-   "**② v2 vs v3 비교**: 단일·4단 순차·4단 가접, 도어·열전대·잡음 고장 시나리오를 버튼 하나로 비교한다.",
-   "**③ 공정 윈도우**: 히터 온도 × 힘 108개 조합마다 전체 공정을 실행해 판정 지도를 그린다. 강의의 '공정 윈도우'를 장비로 직접 찾는 실습이다.",
-   "**④ 불량 아틀라스**: 강의의 불량 유형 9종마다 원리, 조절할 장비 변수, v3의 대응, 강의 근거를 정리했다. '트윈에서 재현' 버튼으로 그 불량을 바로 만들어 볼 수 있다."])
-F(SHOT("ui_window_c.png"), "③ 공정 윈도우 (v3, 단일 다이) [모의]",
-  read="가로축은 히터 온도, 세로축은 힘이다. 파랑은 미접합(덜 녹음), 초록은 양호, 빨강은 브리지다. 초록 영역이 '이 장비로 안전하게 쓸 수 있는 조건'이다.")
-F(SHOT("ui_atlas_c.png"), "④ 불량 아틀라스: 강의 불량 유형 ↔ 장비 변수 ↔ 재현 버튼",
-  read="카드 하나가 불량 하나다. 그림 아래에 원리·장비 변수·v3 대응·강의 쪽수가 있고, 맨 아래 버튼을 누르면 운전 탭에서 그 불량이 재현된다.")
+# ================================================================= 7. 고찰
+H("7. 고찰")
+H("7.1 제어 문제와 공정 구조 문제의 경계", 2)
+P("13건 중 10건은 제어기 또는 안전 로직의 수정으로 해소되었고, 각 수정은 단일 플래그로 효과가 귀속되었다. 반면 S-01의 재용융은 v3의 모든 플래그를 켠 상태에서도 남았다. 이 결함은 특정 순간의 제어 오차가 아니라 "
+  "‘이미 접합된 층이 이후 공정의 열과 하중에 노출된다’는 공정 순서에서 비롯되며, 제어기가 관측·조작할 수 있는 변수(현재 층의 온도와 하중) 밖에 있다. 따라서 해결은 제어 이득이 아니라 공정 순서에서 나와야 했다. "
+  "플랜트 고정·플래그 분리 구조는 이 경계를 판별하는 데 결정적이었다. 모든 제어 플래그를 켜도 남는 결함은 제어의 범위 밖에 있다고 판단할 수 있기 때문이다.")
+H("7.2 센서 공통 원인 고장", 2)
+P("I-05와 I-07은 같은 구조를 가진다. 제어 루프와 안전 기능이 같은 센서를 사용하면, 그 센서의 고장은 제어를 잘못된 방향으로 포화시키는 동시에 안전 기능을 무력화한다. v3의 대응은 다른 물리량에 의한 교차 감시, 즉 열전대에는 전력 기반 모델 예측을, "
+  "로드셀에는 Z 위치를 사용하는 것이었다. 이는 안전 기능의 진단 범위를 센서 단위가 아닌 고장 모드 단위로 검토해야 함을 보여 준다[8].")
+H("7.3 설계 계산의 재사용", 2)
+P("본딩 시프트 1.36 μm @ 50 N은 중간 과제에서 플렉셔 구조의 강성 검토 결과로 산출된 값으로, 단일 다이 정렬 오차 예산 안에 있었다. 동일한 값이 적층에서는 층 수만큼 누적되어 4단에서 평균 2.25 μm의 불합격을 만들었다. "
+  "설계 단계의 해석값을 다음 단계의 플랜트 파라미터로 직접 사용했기 때문에 이 결함을 공정 시작 전에 정량적으로 예측하고 보상할 수 있었다.")
+H("7.4 구현 과정에서 발견된 결함", 2)
+P("표 6은 개발 중 실제로 발생한 결함이다. D-02는 잡음 대책으로 추가한 필터가 위험을 만든 사례로, 필터 상태가 탐색 단계에서만 갱신되어 가압 단계에서 과거의 0 N이 남았고 하중 제어가 495 N까지 가압하였다. "
+  "이후 모든 센서 처리를 매 스텝 실행되는 단일 함수로 통합하였다. D-06은 수치 검증으로는 드러나지 않고 시연 화면에서 발견되었다. 모든 수정은 저장소 커밋 이력과 docs/TROUBLESHOOTING.md에 개발 순서대로 기록되어 있다.")
+T("구현 과정의 결함", [
+    ["ID", "현상", "원인", "조치"],
+    ["D-01", "CAD 변환 실패", "cadquery 배포판의 표시 클래스 누락", "대체 클래스로 형상 변환만 사용"],
+    ["D-02", "v3 하중 495 N", "필터 상태가 SEARCH에서만 갱신", "센서 처리 단일 함수화"],
+    ["D-03", "최상층 중복 렌더링", "접합 완료 플래그 미해제", "조건 수정"],
+    ["D-04", "숨김 탭 렌더링 오류", "캔버스 폭 0에서 음의 반지름", "표시 시 재렌더링"],
+    ["D-05", "230 °C 열 ‘다이 없음’ 오판", "미접합을 흡착 실패로 분류", "가열 시점 다이 유무로 판정"],
+    ["D-06", "3D 다이가 척에 묻힘", "엔진·CAD 높이 기준 16 mm 차이", "표시 좌표 보정(계산 무관)"]], [1.3, 4.2, 5.5, 5.0], size=8)
 
-# ================================================================= 7. 한계
-H("7. 한계와 다음 단계")
-P("이 트윈이 말할 수 있는 것과 없는 것을 분명히 해 둔다.")
-B(["**실제 장비로 검증하지 않았다.** 모든 결과는 모델 안에서의 비교다. 열·힘 값은 중간 과제의 계산값이고, IMC·자기정렬·젖음 값은 [가정]이다. v2→v3의 **상대적 개선**은 의미가 있지만, 절대값을 실제 장비 성능으로 읽으면 안 된다.",
-   "**재현하지 못한 불량이 있다.** 휨(워피지)에 의한 오픈과 칩 크랙은 현재 모델의 정상 경로에서 나타나지 않는다. 휨 모델이 다음 과제다.",
-   "**고친 뒤에도 남은 문제.** 냉각 중 TAL 미제어(I-03), 고온·고하중 과붕괴(I-04), 열팽창 보정은 척 150 °C 근처에서만 유효(I-10).",
-   "**범위 밖.** 하이브리드 본딩(솔더 없이 구리끼리 붙임)은 표면 평탄도·활성화·열처리가 핵심이라 다른 플랜트 모델이 필요하다. NCF·언더필도 넣지 않았다."])
+# ================================================================= 8. 한계
+H("8. 한계")
+P("첫째, 실측 검증을 수행하지 않았다. 열·하중 파라미터는 중간 과제의 계산값이고 IMC 성장, 자기정렬, 젖음 관련 값은 가정값이므로, v2 대비 v3의 상대 비교는 의미가 있으나 절대값을 실제 장비 성능으로 해석해서는 안 된다. "
+  "둘째, 휨(warpage)에 의한 오픈과 다이 크랙은 현재 모델에서 재현되지 않는다. 셋째, 수정 후에도 냉각 중 TAL(I-03), 고온·고하중 과붕괴(I-04), 설계 온도 밖의 CTE 오차(I-10)가 남아 있다. "
+  "넷째, 하이브리드 본딩은 표면 평탄도와 활성화가 지배하는 공정으로 본 플랜트 모델의 범위 밖이며, NCF와 언더필의 재료 거동도 포함하지 않았다.")
 
-# ================================================================= 8. 결론
-H("8. 결론")
-P("중간 과제의 장비는 '정상 조건에서 칩 한 장을 붙이는' 수준이었다. 이번 과제에서는 그 장비를 HBM 적층이라는 실제 산업 요구로 몰아붙였다. "
-  "그 과정에서 **안전 5건, 센싱·제어 5건, 적층 3건의 결함**을 숫자로 드러냈고, 모두 같은 조건에서 고친 결과를 비교했다. 개발 중 실제로 겪은 버그 6건도 기록했다.")
-BOX(["**① 장비를 아무리 잘 제어해도, 공정 구조가 만드는 문제는 공정 전략을 바꿔야 풀린다.** 아래층 재용융(S-01)은 제어를 아무리 고쳐도 남았고, 가접 + 일괄 리플로우로 순서를 바꾸자 풀렸다.",
-     "**② 설계 계산은 끝나는 것이 아니라 다음 설계의 입력이 된다.** 중간에서 계산한 헤드 밀림 1.36 μm가 적층에서는 층마다 쌓이는 정렬 오차의 원인으로 돌아왔다(S-02).",
-     "**③ 센서가 고장 나면 그 센서를 쓰는 안전장치도 함께 죽는다.** 그래서 다른 물리량으로 감시를 겹쳐야 한다(I-05, I-07)."], "EEF4FB", "가장 중요한 배움 세 가지", 10.5)
+# ================================================================= 9. 결론
+H("9. 결론")
+P(f"단일 다이 TCB 장비 v2를 디지털 트윈으로 이식하여 HBM 적층 조건에서 13건의 결함을 정량화하고, 플랜트를 고정한 비교 구조에서 수정 효과를 항목별로 측정하였다. 안전 결함은 감시 대상과 독립된 물리량에 의한 교차 감시로, "
+  f"센싱·제어 결함은 접촉 필터, 계면 온도 관측기, 본드 높이 제어, 기준 거버너로 해소되었다. 순차 적층의 최하층 재용융은 제어로 해소되지 않았고 가접-일괄 리플로우로 해결되었으며, 8단에서는 공정 시간도 {S['v3_seq_8']['time_s']} s에서 {S['v3_gang_8']['time_s']} s로 단축되었다. "
+  "중간 과제의 본딩 시프트 해석값은 적층 정렬 오차의 원인으로 재등장하였고 기판 기준 정렬과 선보상으로 제거되었다. 후속 연구로 휨 모델과 냉각 속도 제어를 추가하고, 실험 장비 데이터로 열 파라미터를 보정할 계획이다.")
+
+# ================================================================= 참고문헌
+H("참고문헌")
+refs = [
+    "칩렛 기술 강의자료, 첨단패키징, UNIST, 2026. 12. 3. (HBM 구조 pp. 13–14, 23; 정렬·CTE pp. 41, 61; 불량 유형 p. 62)",
+    "M. Grieves and J. Vickers, “Digital twin: Mitigating unpredictable, undesirable emergent behavior in complex systems,” in Transdisciplinary Perspectives on Complex Systems, Springer, 2017, pp. 85–113.",
+    "K. J. Åström and T. Hägglund, Advanced PID Control. Research Triangle Park, NC, USA: ISA, 2006.",
+    "A. Bemporad, “Reference governor for constrained nonlinear systems,” IEEE Trans. Autom. Control, vol. 43, no. 3, pp. 415–419, 1998.",
+    "E. Garone, S. Di Cairano, and I. Kolmanovsky, “Reference and command governors for systems with constraints: A survey on theory and applications,” Automatica, vol. 75, pp. 306–328, 2017.",
+    "D. G. Luenberger, “Observing the state of a linear system,” IEEE Trans. Mil. Electron., vol. 8, no. 2, pp. 74–80, 1964.",
+    "IEC 60204-1, Safety of machinery – Electrical equipment of machines – Part 1: General requirements.",
+    "ISO 13849-1, Safety of machinery – Safety-related parts of control systems – Part 1: General principles for design.",
+    "PBL 강의자료 및 기말고사 대체 과제 안내, 첨단패키징, UNIST, 2026. (정렬 정밀도 ±1 μm p. 7; 고도화 방향 pp. 9, 11)",
+    "정명진, “TCB 장비 설계 중간 보고서 rev B,” 첨단패키징 중간 과제, UNIST, 2026. (플렉셔 강성 24.87 N/mm, 본딩 시프트 1.36 μm @ 50 N, 열 모델)",
+]
+for i, r in enumerate(refs, 1):
+    p = runs(doc.add_paragraph(), f"[{i}] {r}", 9); p.paragraph_format.left_indent = Cm(0.7); p.paragraph_format.first_line_indent = Cm(-0.7)
+    p.paragraph_format.space_after = Pt(2); p.paragraph_format.line_spacing = 1.25
 
 # ================================================================= 부록
-H("부록 A. 실행·재현 방법")
-T([["목적", "방법"],
-   ["웹 트윈 실행", f"{WEB} 접속, 또는 app/index.html 더블클릭 (Edge/Chrome). 예: index.html?preset=gang4&ver=v3&autostart=1&speed=20"],
-   ["검증 재현", "node verify/issues.js → verify/results.json, verify/logs/*.csv"],
-   ["그림 재생성", "python tools/make_figures.py (결과 그래프), python tools/make_concepts.py (개념도) → report/figs/"],
-   ["CAD 메시 재생성", "cadquery 환경에서 python tools/export_meshes.py <중간 소스 폴더> app/assets/tcb_mesh.js"],
-   ["개발 이력", f"GitHub 저장소({URL}) 커밋 이력과 docs/TROUBLESHOOTING.md"]], [3.4, 13.2])
-H("부록 B. 강의·과제 근거")
-T([["근거", "본문 사용처"],
-   ["칩렛 기술 강의(12/03) p13~14, p23 — HBM·3D 적층", "1.4절, 2.2절 적층 확장의 동기"],
-   ["칩렛 기술 강의 p41, p61 — 열팽창 정합·불일치, 정렬, 크랙", "I-10, S-02, 불량 아틀라스"],
-   ["칩렛 기술 강의 p62 — 브리지, 오픈/비접합, 보이드·IMC", "1.3절, I-03, I-04, S-03, 불량 아틀라스"],
-   ["과제 안내 p9 — 정밀 제어·에러 처리", "5.1절 전체"],
-   ["과제 안내 p11 — HBM TC 본딩·하이브리드 본딩, 디지털 트윈", "2.2절, 7장"],
-   ["PBL 강의 p7 — 정렬 정밀도 ±1 μm", "S-02 판정 기준"],
-   ["중간 과제 rev B — 헤드 밀림 1.36 μm @ 50 N, 플렉셔 24.87 N/mm, 열 모델", "S-02, 플랜트 모델 전반"]], [8.6, 8.0])
-H("부록 C. 용어 사전")
-T([["용어", "뜻"],
-   ["다이(die)", "웨이퍼에서 잘라 낸 반도체 칩 한 개"],
-   ["범프(bump) · 솔더 캡", "칩 아래의 작은 돌기. 구리 기둥 끝에 녹는 납땜 재료(솔더, 여기서는 SnAg, 녹는점 221 °C)를 얹은 것"],
-   ["기판(substrate) · 패드", "칩을 올리는 회로판과, 범프가 붙는 금속 자리"],
-   ["TCB", "열압착 본딩. 누르면서 가열해 칩을 하나씩 붙이는 방식"],
-   ["본딩 툴 · 본딩 헤드", "칩을 진공으로 잡는 끝부분과, 그 위에서 힘을 주는 장치"],
-   ["척(chuck)", "기판을 고정하고 예열하는 받침"],
-   ["열전대 · 로드셀 · 엔코더", "온도 센서 · 힘 센서 · 위치 센서"],
-   ["붕괴율", "솔더가 처음 높이에서 얼마나 눌렸는지의 비율. 85 % 이상이면 브리지로 판정"],
-   ["브리지 · 미접합(비젖음)", "솔더가 옆 범프와 이어진 단락 불량 · 솔더가 덜 녹아 붙지 않은 불량"],
-   ["TAL", "솔더가 녹는점 위에 머문 시간"],
-   ["IMC", "솔더와 구리가 반응해 생기는 금속간 화합물 층"],
-   ["CTE", "열팽창 계수. 온도가 1 °C 오를 때 늘어나는 비율"],
-   ["HBM", "메모리 칩을 8~12장 쌓은 고대역폭 메모리"],
-   ["순차 TCB · 가접 · 일괄 리플로우", "층마다 녹여 붙이는 방식 · 녹는점 아래로 자리만 잡는 접합 · 다 쌓은 뒤 한 번에 녹이는 공정"],
-   ["자기정렬", "녹은 솔더의 표면장력이 칩을 패드 중심으로 끌어당기는 현상"],
-   ["피듀셜", "정렬의 기준이 되는 표시(마크)"],
-   ["디지털 트윈", "실제 장비를 컴퓨터 속에 옮긴 가상 장비"],
-   ["플랜트", "제어 대상(장비 자체)의 모델"],
-   ["상태기계", "지금 어느 단계인지 기억하고 조건에 따라 다음 단계로 넘어가는 프로그램 구조"],
-   ["시드 · 몬테카를로", "난수의 출발값 · 난수를 바꿔 가며 여러 번 반복 실행해 통계를 내는 방법"],
-   ["PID · 피드포워드 · 관측기 · 기준 거버너", "1.6절 표 참고"],
-   ["인터록 · 타당성 검사 · 워치독 · 피드홀드", "1.6절 표 참고"]], [5.0, 11.6])
+pagebreak()
+H("부록 A. 재현 방법")
+P(f"소스와 데이터는 {URL}에 공개되어 있다. 웹 트윈은 {WEB}에서 설치 없이 실행되며, 로컬에서는 app/index.html을 브라우저로 연다. "
+  "주소 파라미터로 시나리오를 재현할 수 있다(예: index.html?preset=gang4&ver=v3&autostart=1&speed=20). 본 보고서의 모든 수치는 node verify/issues.js로 재생성되며 결과는 verify/results.json과 verify/logs/*.csv에 저장된다. "
+  "그림은 python tools/make_figures2.py paper로, 본 문서는 python tools/build_report.py로 생성된다.", align=WD_ALIGN_PARAGRAPH.LEFT)
+H("부록 B. 웹 트윈 화면")
+P("웹 트윈은 장비 운전, v2/v3 비교, 공정 윈도우, 불량 아틀라스의 네 화면으로 구성된다. 그림 B1은 4단 가접-일괄 리플로우를 완료한 운전 화면이며, 그림 B2는 히터 온도와 하중 108개 조합의 판정 지도이다.", indent=True)
+fno[0] = 0
+def FB(path, caption, width):
+    fno[0] += 1
+    doc.add_picture(path, width=Cm(width)); pic = doc.paragraphs[-1]; pic.alignment = WD_ALIGN_PARAGRAPH.CENTER; pic.paragraph_format.keep_with_next = True
+    c = doc.add_paragraph(style="Caption"); runs(c, f"**그림 B{fno[0]}.** {caption}", 9); c.alignment = WD_ALIGN_PARAGRAPH.CENTER; c.paragraph_format.space_after = Pt(8)
+FB(SHOT("ui_run_gang_c.png"), "장비 운전 화면(v3, 4단 가접+일괄 리플로우 완료). 중앙은 중간 과제 CAD 기반 3D, 하단은 온도·하중·캡 높이, 우측은 적층 단면과 판정.", W)
+FB(SHOT("ui_window_c.png"), "공정 윈도우(v3, 단일 다이). 가로축 히터 온도, 세로축 하중.", W)
 
-# 쪽 번호
 for s in doc.sections:
     p = s.footer.paragraphs[0]; p.alignment = WD_ALIGN_PARAGRAPH.CENTER
     r = p.add_run(); f1 = OxmlElement("w:fldChar"); f1.set(qn("w:fldCharType"), "begin")
     it = OxmlElement("w:instrText"); it.set(qn("xml:space"), "preserve"); it.text = "PAGE"
     f2 = OxmlElement("w:fldChar"); f2.set(qn("w:fldCharType"), "end")
-    r._element.append(f1); r._element.append(it); r._element.append(f2); r.font.size = Pt(9)
+    r._element.append(f1); r._element.append(it); r._element.append(f2); font(r, 9)
 doc.save(OUT); print("saved", OUT)
