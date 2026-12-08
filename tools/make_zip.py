@@ -4,7 +4,9 @@ import os, sys, zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-URL = sys.argv[1] if len(sys.argv) > 1 else "(GitHub 업로드 후 기입)"
+URL = sys.argv[1] if len(sys.argv) > 1 else (
+    "저장소: https://github.com/Myoungm/TCB_DigitalTwin_v3\n"
+    "웹 실행(설치 없이): https://myoungm.github.io/TCB_DigitalTwin_v3/")
 OUT = ROOT.parent / "제출_첨단패키징_기말_정명진.zip"
 TOP = "제출_첨단패키징_기말_정명진"
 SKIP_DIRS = {".git", "_tmp", "_frames", "_scratch", "__pycache__"}
