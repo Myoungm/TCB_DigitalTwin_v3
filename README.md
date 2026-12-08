@@ -37,6 +37,7 @@
     - ④ 불량 아틀라스: 강의 불량 유형 ↔ 장비 변수 ↔ 재현 버튼
 - **검증 재현**: `node verify/issues.js` → `verify/results.json`, `verify/logs/*.csv`
 - **그림 재생성**: `python tools/make_figures2.py paper` (보고서용 흑백) · `python tools/make_figures2.py en` (발표용 영문) → `report/figs_paper`, `report/figs_en`
+- **설계 도면**: `python tools/make_drawings.py` → `report/drawings/` (v3 추가 센서: I/O·안전 구성도, 높이 센서 브래킷, 진공 라인 — 보고서 부록 D)
 - **CAD 메시 재생성**: cadquery 환경에서 `python tools/export_meshes.py <중간 소스 폴더> app/assets/tcb_mesh.js`
 
 ## 구조

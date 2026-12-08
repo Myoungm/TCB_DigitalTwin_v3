@@ -18,7 +18,7 @@ files = [
     (ROOT / "report" / "TCB_DigitalTwin_v3_발표.pdf", "02_발표자료.pdf"),
     (ROOT / "video" / "TCB_DigitalTwin_v3_시연.mp4", "03_시연영상_음성해설.mp4"),
     (ROOT / "video" / "narration.srt", "03_시연영상_자막.srt"),
-]
+] + [(f, "05_설계도면/" + f.name) for f in sorted((ROOT / "report" / "drawings").glob("*.pdf"))]
 guide = f"""첨단패키징 기말고사 대체 보고서 — TCB Digital Twin v3 (단일 다이 TCB → HBM 적층 본더)
 제출자: 정명진 (20251325)
 
@@ -27,6 +27,7 @@ guide = f"""첨단패키징 기말고사 대체 보고서 — TCB Digital Twin v
 02_발표자료.pptx / .pdf     발표 16장, 슬라이드 영어 · 발표 한국어 (슬라이드 노트에 한국어 원고)
 03_시연영상_음성해설.mp4     약 3분 24초, Edge 신경망 TTS 음성 해설 + 한국어 자막
 04_디지털트윈_소스/          웹 디지털 트윈 전체 소스 · 검증 스크립트 · 결과 데이터
+05_설계도면/                v3 추가 센서 도면 3장 (I/O·안전 구성도, 높이 센서 브래킷, 진공 라인) — 보고서 부록 D
 
 [실행]
 04_디지털트윈_소스/app/index.html 을 Edge 또는 Chrome으로 더블클릭 (설치·서버·인터넷 불필요)
